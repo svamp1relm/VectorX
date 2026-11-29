@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { getBatch } from '../api'
+import { formatPercent } from '../format'
 import { usePreferences } from '../preferences'
 import type { BatchDetail as BatchDetailType } from '../types'
 
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{ back: []; selectExperiment: [id: number] }>()
-const { t } = usePreferences()
+const { locale, t } = usePreferences()
 
 const batch = ref<BatchDetailType | null>(null)
 const loading = ref(true)
@@ -30,11 +31,11 @@ watch(() => props.id, load)
 
 <template>
   <div>
-    <button type="button" @click="emit('back')">{{ t('actions.back') }}</button>
+    <button type="button" class="back-button" @click="emit('back')">&larr; {{ t('batches.title') }}</button>
     <p v-if="loading">{{ t('state.loading') }}</p>
-    <p v-else-if="error">{{ error }}</p>
+    <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="batch">
-      <h2>{{ batch.hypothesis }}</h2>
+      <h1>{{ batch.hypothesis }}</h1>
       <p v-if="batch.notes">{{ batch.notes }}</p>
       <table>
         <thead>
@@ -44,6 +45,7 @@ watch(() => props.id, load)
             <th>{{ t('table.runs') }}</th>
             <th>{{ t('table.status') }}</th>
             <th>{{ t('table.meanReturn') }}</th>
+            <th>{{ t('detail.meanCagr') }}</th>
             <th>{{ t('table.negativeProbability') }}</th>
             <th>{{ t('table.ruinedProbability') }}</th>
           </tr>
@@ -63,9 +65,10 @@ watch(() => props.id, load)
             <td>{{ experiment.seed }}</td>
             <td>{{ experiment.runs }}</td>
             <td>{{ t(`status.${experiment.status}`) }}</td>
-            <td>{{ experiment.mean_total_return }}</td>
-            <td>{{ experiment.p_negative }}</td>
-            <td>{{ experiment.p_ruined }}</td>
+            <td>{{ formatPercent(experiment.mean_total_return, locale) }}</td>
+            <td>{{ formatPercent(experiment.mean_cagr, locale) }}</td>
+            <td>{{ formatPercent(experiment.p_negative, locale) }}</td>
+            <td>{{ formatPercent(experiment.p_ruined, locale) }}</td>
           </tr>
         </tbody>
       </table>

@@ -122,6 +122,7 @@ def _run_monte_carlo_experiment(spec: MonteCarloExperimentSpec) -> ExperimentRes
     run_metrics: list[Metrics] = []
     all_r_multiples: list[float] = []
     run_trades: list[tuple[Trade, ...]] | None = [] if spec.storage.store_trades else None
+    period_years = spec.horizon_months / 12.0 if spec.horizon_months is not None else None
 
     for run_index in range(spec.runs):
         rng = derived_rng(spec.seed, run_index)
@@ -147,6 +148,7 @@ def _run_monte_carlo_experiment(spec: MonteCarloExperimentSpec) -> ExperimentRes
             win_r=spec.model.win_r,
             loss_r=spec.model.loss_r,
             ruined=portfolio_result.ruined,
+            period_years=period_years,
         )
 
         run_results.append(
@@ -240,6 +242,15 @@ def _run_historical_backtest_experiment(
         raise ValueError("data_version is required with in-memory market_data")
     validate_market_data(market_data)
 
+    period_start = next(
+        (
+            candle.timestamp
+            for candle in market_data.candles
+            if trade_start is None or candle.timestamp >= trade_start
+        ),
+        None,
+    )
+    period_end = market_data.candles[-1].timestamp if period_start is not None else None
     strategy = _build_strategy(spec.strategy, spec.seed)
     trades = run_historical_backtest(market_data, strategy, trade_start=trade_start)
 
@@ -255,6 +266,8 @@ def _run_historical_backtest_experiment(
         equity_curve=portfolio_result.equity_curve,
         initial_capital=spec.portfolio.initial_capital,
         ruined=portfolio_result.ruined,
+        period_start=period_start,
+        period_end=period_end,
     )
     run_result = RunResult(
         run_index=0,

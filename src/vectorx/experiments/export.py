@@ -18,6 +18,7 @@ import json
 import math
 import platform
 from dataclasses import asdict
+from datetime import datetime
 from importlib.metadata import version as package_version
 
 from vectorx.core.types import ExpectancyComparison, ExpectancyEstimate, ExperimentSummary
@@ -64,6 +65,12 @@ def _summary_to_dict(summary: ExperimentSummary) -> dict:
         "mean_total_return": summary.mean_total_return,
         "median_total_return": summary.median_total_return,
         "stdev_total_return": summary.stdev_total_return,
+        "mean_cagr": summary.mean_cagr,
+        "median_cagr": summary.median_cagr,
+        "stdev_cagr": summary.stdev_cagr,
+        "mean_monthly_return_equivalent": summary.mean_monthly_return_equivalent,
+        "median_monthly_return_equivalent": summary.median_monthly_return_equivalent,
+        "stdev_monthly_return_equivalent": summary.stdev_monthly_return_equivalent,
         "p_negative": summary.p_negative,
         "p_ruined": summary.p_ruined,
         "total_return_histogram": {
@@ -79,6 +86,8 @@ def _summary_to_dict(summary: ExperimentSummary) -> dict:
 
 
 def _json_safe(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
     if isinstance(value, float) and not math.isfinite(value):
         return "Infinity" if value > 0 else "-Infinity" if math.isinf(value) else "NaN"
     if isinstance(value, dict):

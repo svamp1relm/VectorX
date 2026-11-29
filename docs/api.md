@@ -26,6 +26,12 @@
 Monte Carlo YAML/JSON без `type` обратно совместимы и получают `type=monte_carlo`. Historical spec
 использует `type=historical_backtest`, секции `data`, `strategy`, `portfolio`, `storage`.
 
+Monte Carlo принимает необязательный верхнеуровневый `horizon_months` (целое число больше 0). Без него
+календарные метрики равны `null`. Metrics runs дополнительно содержат `period_start`, `period_end`,
+`period_years`, `cagr`, `monthly_return_equivalent`. Summary содержит mean/median/stdev для CAGR и месячного
+эквивалента, а summary list — `mean_cagr` и `mean_monthly_return_equivalent`. Старые сохранённые записи без
+этих данных также возвращают их как `null`; существующие `total_return`-поля не меняются.
+
 ## Batches
 
 - `POST /batches` — сгенерировать sweep, выполнить и атомарно сохранить группу.

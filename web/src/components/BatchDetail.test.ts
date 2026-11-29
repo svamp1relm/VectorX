@@ -26,6 +26,8 @@ const detail: BatchDetailType = {
       mean_total_return: 0.2,
       median_total_return: 0.2,
       stdev_total_return: 0.05,
+      mean_cagr: null,
+      mean_monthly_return_equivalent: null,
       p_negative: 0.0,
       p_ruined: 0.0,
     },

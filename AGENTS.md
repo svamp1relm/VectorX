@@ -25,7 +25,7 @@ Monte Carlo / Historical → Trade[] → PortfolioSimulator → Metrics → Summ
 - PostgreSQL — через `ExperimentRepository` и targeted read projections.
 - Новые simulation/statistics pipelines не создаются для OOS или robustness.
 
-Подробнее: `docs/VECTORX-ARCHITECTURE.md` и `docs/VECTORX-RESEARCH-MODEL.md`.
+Подробнее: `docs/architecture.md` и `docs/research-model.md`.
 
 ## Исследовательская семантика
 
@@ -114,11 +114,11 @@ cd ..
 
 Актуальные документы:
 
-- `docs/VECTORX-ARCHITECTURE.md`
-- `docs/VECTORX-RESEARCH-MODEL.md`
-- `docs/VECTORX-API.md`
-- `docs/VECTORX-DATA-GUIDE.md`
-- `docs/VECTORX-ACCESSIBILITY-CHECKLIST.md`
+- `docs/architecture.md`
+- `docs/research-model.md`
+- `docs/api.md`
+- `docs/data-guide.md`
+- `docs/accessibility-checklist.md`
 - `CHANGELOG.md`
 
 Если изменение затрагивает задокументированное поведение, обновите соответствующие docs.

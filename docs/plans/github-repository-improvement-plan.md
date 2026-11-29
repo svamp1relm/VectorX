@@ -6,9 +6,16 @@
 **Default branch:** `master` на `c2ed084`
 
 Документ описывает проблемы представления и поставки проекта на GitHub, а не архитектуру кода.
-Технические улучшения находятся в `VECTORX-PROJECT-IMPROVEMENT-PLAN.md`.
+Технические улучшения находятся в `project-improvement-plan.md`.
 
-## 1. Подтверждённое текущее состояние
+## Результат реализации — 2026-11-22
+
+PR #1 влит в `master`, CI backend/frontend/E2E зелёный, MIT и release `v0.2.0` опубликованы,
+описание/topics обновлены, `master` защищён обязательными checks. Secret scanning, push protection
+и Dependabot security updates включены. Оставшиеся операционные задачи вынесены в
+`residual-plan.md`.
+
+## 1. Исходное состояние на дату создания плана
 
 - Репозиторий публичный.
 - `origin/HEAD` указывает на `master`.
@@ -34,13 +41,13 @@
 
 ### Задачи
 
-- [ ] Открыть Pull Request `research-platform-v1 → master`.
-- [ ] Проверить полный diff и отсутствие локальных untracked файлов в PR.
-- [ ] Убедиться, что в PR входят только актуальные исходники, миграции, тесты, docs и lockfile.
-- [ ] Запустить 361 backend-тест и 59 frontend-тестов, Ruff, production build и миграции.
-- [ ] Влить PR обычным merge commit, чтобы сохранить историю фаз.
-- [ ] Проверить, что `master` и `origin/HEAD` содержат актуальный коммит.
-- [ ] После успешного выпуска удалить `research-platform-v1` локально и на GitHub либо оставить её
+- [x] Открыть Pull Request `research-platform-v1 → master`.
+- [x] Проверить полный diff и отсутствие локальных untracked файлов в PR.
+- [x] Убедиться, что в PR входят только актуальные исходники, миграции, тесты, docs и lockfile.
+- [x] Запустить 361 backend-тест и 59 frontend-тестов, Ruff, production build и миграции.
+- [x] Влить PR обычным merge commit, чтобы сохранить историю фаз.
+- [x] Проверить, что `master` и `origin/HEAD` содержат актуальный коммит.
+- [x] После успешного выпуска удалить `research-platform-v1` локально и на GitHub либо оставить её
   как long-lived development branch по явному решению.
 
 ### Критерий готовности
@@ -58,27 +65,27 @@
 
 ### Задачи
 
-- [ ] Создать `.github/workflows/ci.yml` для `master` и Pull Requests.
-- [ ] Backend job:
+- [x] Создать `.github/workflows/ci.yml` для `master` и Pull Requests.
+- [x] Backend job:
   - checkout;
   - установка Python из зафиксированной версии;
   - установка зависимостей из полного lockfile;
   - `pytest`;
   - `ruff check .`.
-- [ ] Frontend job:
+- [x] Frontend job:
   - checkout;
   - установка Node.js;
   - `npm ci`;
   - `npm test`;
   - `npm run build`.
-- [ ] Integration job:
+- [x] Integration job:
   - ephemeral PostgreSQL;
   - Alembic upgrade/downgrade/upgrade;
   - `docker compose config`;
   - repository/query-count tests.
-- [ ] Кэшировать Python/Node dependencies без сохранения секретов в логах.
-- [ ] Добавить browser E2E job после внедрения Playwright.
-- [ ] Сделать CI checks обязательными для `master`.
+- [x] Кэшировать Python/Node dependencies без сохранения секретов в логах.
+- [x] Добавить browser E2E job после внедрения Playwright.
+- [x] Сделать CI checks обязательными для `master`.
 
 ### Критерий готовности
 
@@ -95,10 +102,10 @@
 
 ### Задачи
 
-- [ ] Выбрать лицензию владельцем проекта, например MIT.
-- [ ] Добавить `LICENSE` с корректным copyright holder и годом.
-- [ ] Указать лицензию в README и `pyproject.toml`.
-- [ ] Проверить отображение лицензии в боковой панели GitHub.
+- [x] Выбрать лицензию владельцем проекта, например MIT.
+- [x] Добавить `LICENSE` с корректным copyright holder и годом.
+- [x] Указать лицензию в README и `pyproject.toml`.
+- [x] Проверить отображение лицензии в боковой панели GitHub.
 
 ### Критерий готовности
 
@@ -114,14 +121,14 @@ GitHub распознаёт лицензию, а условия использо
 
 ### Задачи
 
-- [ ] Обновить package version до `0.2.0`.
-- [ ] Добавить `CHANGELOG.md` по Keep a Changelog.
-- [ ] Создать git tag `v0.2.0` после merge в `master`.
-- [ ] Создать GitHub Release с разделами Added / Changed / Fixed / Security.
-- [ ] Описать breaking numerical changes: next-open, gross/net, `experiment_version=2`,
+- [x] Обновить package version до `0.2.0`.
+- [x] Добавить `CHANGELOG.md` по Keep a Changelog.
+- [x] Создать git tag `v0.2.0` после merge в `master`.
+- [x] Создать GitHub Release с разделами Added / Changed / Fixed / Security.
+- [x] Описать breaking numerical changes: next-open, gross/net, `experiment_version=2`,
   `analysis_version=2`, миграция `f4b8d2c61a90`.
 - [ ] Документировать порядок следующих релизов и hotfixes.
-- [ ] Не путать package version и experiment/analysis versions.
+- [x] Не путать package version и experiment/analysis versions.
 
 ### Критерий готовности
 
@@ -135,22 +142,22 @@ GitHub распознаёт лицензию, а условия использо
 
 **Задачи:**
 
-- [ ] Обновить описание, например: «Research platform for Monte Carlo simulations, historical
+- [x] Обновить описание, например: «Research platform for Monte Carlo simulations, historical
   backtesting, OOS validation and robustness analysis».
-- [ ] Добавить topics: `backtesting`, `monte-carlo`, `fastapi`, `vue`, `postgresql`, `research`,
+- [x] Добавить topics: `backtesting`, `monte-carlo`, `fastapi`, `vue`, `postgresql`, `research`,
   `python`, `typescript`.
-- [ ] Проверить ссылки на dashboard/docs в README.
+- [x] Проверить ссылки на dashboard/docs в README.
 
 ### 6.2. Branch protection
 
 **Задачи:**
 
-- [ ] Для `master` требовать PR перед merge, если появятся collaborators.
-- [ ] Требовать успешные CI checks.
-- [ ] Запретить force push и удаление `master`.
-- [ ] Настроить required reviews по числу maintainers; для личного проекта не создавать искусственный
+- [x] Для `master` требовать PR перед merge, если появятся collaborators.
+- [x] Требовать успешные CI checks.
+- [x] Запретить force push и удаление `master`.
+- [x] Настроить required reviews по числу maintainers; для личного проекта не создавать искусственный
   обязательный процесс, если он не нужен.
-- [ ] Разрешить linear history только если выбран соответствующий merge workflow.
+- [x] Разрешить linear history только если выбран соответствующий merge workflow.
 
 ### Критерий готовности
 
@@ -160,11 +167,11 @@ GitHub распознаёт лицензию, а условия использо
 
 **Задачи:**
 
-- [ ] Добавить `SECURITY.md`: supported versions, способ приватного сообщения уязвимостей,
+- [x] Добавить `SECURITY.md`: supported versions, способ приватного сообщения уязвимостей,
   local-only threat model, CSV/API/PostgreSQL boundaries.
-- [ ] Включить Dependabot или Renovate для Python, npm и GitHub Actions.
-- [ ] Включить доступные GitHub secret scanning/push protection без записи секретов в репозиторий.
-- [ ] Не включать auth/live-trading инфраструктуру ради формальности: сначала задокументировать
+- [x] Включить Dependabot или Renovate для Python, npm и GitHub Actions.
+- [x] Включить доступные GitHub secret scanning/push protection без записи секретов в репозиторий.
+- [x] Не включать auth/live-trading инфраструктуру ради формальности: сначала задокументировать
   локальную модель запуска.
 
 ### Критерий готовности
@@ -177,13 +184,13 @@ GitHub распознаёт лицензию, а условия использо
 
 ### Задачи
 
-- [ ] Добавить `CONTRIBUTING.md`: setup, branch workflow, TDD, migrations, commit checks, PR requirements.
-- [ ] Добавить `CHANGELOG.md`.
-- [ ] Добавить issue templates: bug, research question, feature request.
-- [ ] Добавить PR template: summary, numerical compatibility, tests, migrations, UI, docs, security.
-- [ ] Добавить `CODE_OF_CONDUCT.md`, если ожидаются внешние contributors.
-- [ ] Добавить ссылки на актуальные architecture/research/API/data docs из главного README.
-- [ ] Проверить, что README соответствует содержимому `master`, включая порты, lockfile и security.
+- [x] Добавить `CONTRIBUTING.md`: setup, branch workflow, TDD, migrations, commit checks, PR requirements.
+- [x] Добавить `CHANGELOG.md`.
+- [x] Добавить issue templates: bug, research question, feature request.
+- [x] Добавить PR template: summary, numerical compatibility, tests, migrations, UI, docs, security.
+- [x] Добавить `CODE_OF_CONDUCT.md`, если ожидаются внешние contributors.
+- [x] Добавить ссылки на актуальные architecture/research/API/data docs из главного README.
+- [x] Проверить, что README соответствует содержимому `master`, включая порты, lockfile и security.
 
 ### Критерий готовности
 
@@ -201,7 +208,7 @@ GitHub распознаёт лицензию, а условия использо
 5. Описание, topics и branch protection.
 6. `CONTRIBUTING.md`, `SECURITY.md`, issue/PR templates.
 7. Полный dependency lock и dependency monitoring.
-8. Browser E2E в CI и дальнейшие улучшения из `VECTORX-PROJECT-IMPROVEMENT-PLAN.md`.
+8. Browser E2E в CI и дальнейшие улучшения из `project-improvement-plan.md`.
 
 ## 9. Definition of Done
 

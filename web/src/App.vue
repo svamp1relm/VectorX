@@ -4,48 +4,64 @@ import BatchDetail from './components/BatchDetail.vue'
 import BatchesList from './components/BatchesList.vue'
 import ExperimentDetail from './components/ExperimentDetail.vue'
 import ExperimentsList from './components/ExperimentsList.vue'
+import GlossaryView from './components/GlossaryView.vue'
 import OutOfSampleView from './components/OutOfSampleView.vue'
 import RobustnessView from './components/RobustnessView.vue'
 import { usePreferences } from './preferences'
 
-type View = 'experiments' | 'batches' | 'out-of-sample' | 'robustness'
+type View = 'experiments' | 'batches' | 'guide'
+type ResearchCheck = 'oos' | 'robustness' | null
 
 const view = ref<View>('experiments')
 const selectedId = ref<number | null>(null)
 const selectedBatchId = ref<number | null>(null)
+const selectedExperimentName = ref('')
+const activeCheck = ref<ResearchCheck>(null)
 const { locale, theme, setLocale, setTheme, t } = usePreferences()
+
+function resetSelection() {
+  selectedId.value = null
+  selectedBatchId.value = null
+  selectedExperimentName.value = ''
+  activeCheck.value = null
+}
 
 function showExperiments() {
   view.value = 'experiments'
-  selectedId.value = null
-  selectedBatchId.value = null
+  resetSelection()
 }
 
 function showBatches() {
   view.value = 'batches'
-  selectedId.value = null
-  selectedBatchId.value = null
+  resetSelection()
 }
 
-function showOutOfSample() {
-  view.value = 'out-of-sample'
-  selectedId.value = null
-  selectedBatchId.value = null
+function showGuide() {
+  view.value = 'guide'
+  resetSelection()
 }
 
-function showRobustness() {
-  view.value = 'robustness'
-  selectedId.value = null
-  selectedBatchId.value = null
+function selectExperiment(id: number) {
+  selectedId.value = id
+  activeCheck.value = null
+}
+
+function openCheck(check: Exclude<ResearchCheck, null>, name: string) {
+  selectedExperimentName.value = name
+  activeCheck.value = check
 }
 </script>
 
 <template>
-  <main>
+  <a class="skip-link" href="#main-content">{{ t('actions.skipToContent') }}</a>
+  <main id="main-content">
     <header class="app-header">
-      <div>
-        <h1>{{ t('app.title') }}</h1>
-        <p>{{ t('app.subtitle') }}</p>
+      <div class="brand">
+        <img class="brand__mark" src="/favicon.svg" alt="" width="44" height="44" />
+        <div>
+          <span class="brand__name">{{ t('app.title') }}</span>
+          <p>{{ t('app.subtitle') }}</p>
+        </div>
       </div>
       <nav class="preference-control" data-testid="view-switch">
         <div class="segmented-control">
@@ -55,11 +71,8 @@ function showRobustness() {
           <button type="button" :aria-pressed="view === 'batches'" :class="{ active: view === 'batches' }" @click="showBatches">
             {{ t('batches.title') }}
           </button>
-          <button type="button" :aria-pressed="view === 'out-of-sample'" :class="{ active: view === 'out-of-sample' }" @click="showOutOfSample">
-            {{ t('oos.title') }}
-          </button>
-          <button type="button" :aria-pressed="view === 'robustness'" :class="{ active: view === 'robustness' }" @click="showRobustness">
-            {{ t('robustness.title') }}
+          <button type="button" :aria-pressed="view === 'guide'" :class="{ active: view === 'guide' }" @click="showGuide">
+            {{ t('guide.title') }}
           </button>
         </div>
       </nav>
@@ -108,9 +121,29 @@ function showRobustness() {
         </div>
       </div>
     </header>
+
     <template v-if="view === 'experiments'">
-      <ExperimentsList v-if="selectedId === null" @select="(id) => (selectedId = id)" />
-      <ExperimentDetail v-else :id="selectedId" @back="selectedId = null" />
+      <ExperimentsList v-if="selectedId === null" @select="selectExperiment" />
+      <template v-else>
+        <ExperimentDetail
+          v-if="activeCheck === null"
+          :id="selectedId"
+          @back="resetSelection"
+          @open-check="openCheck"
+        />
+        <OutOfSampleView
+          v-else-if="activeCheck === 'oos'"
+          :base-experiment-id="selectedId"
+          :base-experiment-name="selectedExperimentName"
+          @back="activeCheck = null"
+        />
+        <RobustnessView
+          v-else
+          :base-experiment-id="selectedId"
+          :base-experiment-name="selectedExperimentName"
+          @back="activeCheck = null"
+        />
+      </template>
     </template>
     <template v-else-if="view === 'batches'">
       <BatchesList v-if="selectedBatchId === null" @select="(id) => (selectedBatchId = id)" />
@@ -122,13 +155,11 @@ function showRobustness() {
           (id) => {
             view = 'experiments'
             selectedBatchId = null
-            selectedId = id
+            selectExperiment(id)
           }
         "
       />
     </template>
-    <OutOfSampleView v-else-if="view === 'out-of-sample'" />
-    <RobustnessView v-else />
+    <GlossaryView v-else />
   </main>
 </template>
-

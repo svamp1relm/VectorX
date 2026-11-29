@@ -88,3 +88,22 @@ def test_markdown_report_includes_spec_and_hypothesis():
     assert "p_win sensitivity" in report
     assert "first sweep" in report
     assert str(ANALYSIS_VERSION) in report
+
+
+
+def test_json_report_serializes_period_datetimes():
+    from dataclasses import replace
+
+    result = run_experiment(_spec(runs=1))
+    run = result.run_results[0]
+    metrics = replace(
+        run.metrics,
+        period_start=datetime(2024, 1, 1, tzinfo=UTC),
+        period_end=datetime(2025, 1, 1, tzinfo=UTC),
+    )
+    result = replace(result, run_results=(replace(run, metrics=metrics),))
+
+    report = json.loads(render_json_report(result))
+
+    assert report["run_results"][0]["metrics"]["period_start"] == "2024-01-01T00:00:00+00:00"
+    assert report["run_results"][0]["metrics"]["period_end"] == "2025-01-01T00:00:00+00:00"

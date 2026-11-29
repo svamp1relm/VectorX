@@ -5,12 +5,12 @@
 **Текущие проверки:** 368 backend-тестов, 59 frontend component-тестов и 6 Playwright E2E зелёные.
 
 Документ содержит оставшиеся архитектурные, технические и продуктовые задачи после завершения
-`VECTORX-CODE-REVIEW-REMEDIATION-PLAN.md`. Это план последующих улучшений, а не список уже
+`code-review-remediation-plan.md`. Это план последующих улучшений, а не список уже
 выполненных изменений.
 
 ## Результат реализации — 2026-11-20
 
-Задачи плана выполнены:
+Основные задачи плана выполнены:
 
 - package version `0.2.0`, `CHANGELOG.md` и полный `uv.lock`;
 - `api/main.py` разделён на schemas/data_paths/routers без изменения HTTP JSON;
@@ -22,8 +22,9 @@
 - созданы актуальные Architecture, Research Model, API, Data Guide и Accessibility docs;
 - README обновлён для `uv sync --all-extras` и `./scripts/e2e.sh`.
 
-Ручная screen-reader и визуальная 320/720px проверка остаётся релизным чек-листом и явно не отмечена
-как автоматизированная в `VECTORX-ACCESSIBILITY-CHECKLIST.md`.
+Ручная screen-reader проверка остаётся открытой; остальные browser accessibility checks фиксируются
+в `../accessibility-checklist.md`. Частичные и невыполненные технические пункты сведены в
+`residual-plan.md`.
 
 ## 1. Текущая архитектурная оценка
 
@@ -56,11 +57,11 @@ robustness и вторую версию experiment/analysis algorithms.
 
 **Задачи:**
 
-- [ ] Выбрать и зафиксировать независимую схему версионирования пакета, experiment и analysis.
-- [ ] Обновить package version до `0.2.0`.
-- [ ] Добавить `CHANGELOG.md` с изменениями по релизам.
-- [ ] Не приравнивать package version к `experiment_version`: это разные контракты.
-- [ ] Проверять package version в export/provenance.
+- [x] Выбрать и зафиксировать независимую схему версионирования пакета, experiment и analysis.
+- [x] Обновить package version до `0.2.0`.
+- [x] Добавить `CHANGELOG.md` с изменениями по релизам.
+- [x] Не приравнивать package version к `experiment_version`: это разные контракты.
+- [x] Проверять package version в export/provenance.
 
 **Критерий готовности:** версия пакета, release notes и export однозначно идентифицируют поставляемый
 результат, а версии алгоритмов остаются независимыми.
@@ -71,12 +72,12 @@ robustness и вторую версию experiment/analysis algorithms.
 
 **Задачи:**
 
-- [ ] Перейти на полный lockfile, например `uv.lock`.
-- [ ] Зафиксировать Python-версию для CI/research environment.
-- [ ] Использовать lockfile при локальной установке и в CI.
-- [ ] Сохранить зависимости runtime/test отдельно от исследовательского lockfile, если это упростит
+- [x] Перейти на полный lockfile, например `uv.lock`.
+- [x] Зафиксировать Python-версию для CI/research environment.
+- [x] Использовать lockfile при локальной установке и в CI.
+- [x] Сохранить зависимости runtime/test отдельно от исследовательского lockfile, если это упростит
   поддержку пакета.
-- [ ] Проверить чистую установку в новом окружении.
+- [x] Проверить чистую установку в новом окружении.
 
 **Критерий готовности:** два независимых окружения с одним lockfile дают одинаковые результаты seeded
 экспериментов и bootstrap.
@@ -92,11 +93,11 @@ robustness и вторую версию experiment/analysis algorithms.
 
 **Задачи:**
 
-- [ ] Вынести маршруты в `api/routers/experiments.py`, `batches.py`, `robustness.py`.
-- [ ] Вынести request-модели в `api/schemas.py`.
-- [ ] Вынести sandbox логику CSV в `api/data_paths.py`.
-- [ ] Сохранить dependency injection и существующие HTTP-контракты.
-- [ ] Добавить API contract tests перед перемещением маршрутов.
+- [x] Вынести маршруты в `api/routers/experiments.py`, `batches.py`, `robustness.py`.
+- [x] Вынести request-модели в `api/schemas.py`.
+- [x] Вынести sandbox логику CSV в `api/data_paths.py`.
+- [x] Сохранить dependency injection и существующие HTTP-контракты.
+- [x] Добавить API contract tests перед перемещением маршрутов.
 
 **Критерий готовности:** `api/main.py` отвечает только за сборку приложения/middleware/exception handlers;
 URL и JSON остаются совместимыми.
@@ -107,10 +108,10 @@ URL и JSON остаются совместимыми.
 
 **Задачи:**
 
-- [ ] Вынести `SensitivityPanel.vue`, `WalkForwardPanel.vue`, `BlockBootstrapPanel.vue`.
-- [ ] Оставить общий base experiment в `RobustnessView.vue`.
-- [ ] Вынести повторяющиеся loading/error/stale-response паттерны в composable.
-- [ ] Перенести существующие component-тесты на панели без потери сценариев.
+- [x] Вынести `SensitivityPanel.vue`, `WalkForwardPanel.vue`, `BlockBootstrapPanel.vue`.
+- [x] Оставить общий base experiment в `RobustnessView.vue`.
+- [x] Вынести повторяющиеся loading/error/stale-response паттерны в composable.
+- [x] Перенести существующие component-тесты на панели без потери сценариев.
 
 **Критерий готовности:** каждая панель имеет один workflow и собственные тесты; общий base ID не
 приводит к отображению результатов другого эксперимента.
@@ -123,8 +124,8 @@ URL и JSON остаются совместимыми.
 **Задачи:**
 
 - [ ] Добавить отдельные read-модели для detail metadata, runs/equity и analysis R-values.
-- [ ] Не загружать ORM `TradeRow` для detail, export и comparison.
-- [ ] Для analysis читать только необходимые gross/net поля.
+- [x] Не загружать ORM `TradeRow` для detail, export и comparison.
+- [x] Для analysis читать только необходимые gross/net поля.
 - [ ] Убрать N+1 во всех read-сценариях, не только summary list.
 - [ ] Добавить query-count и memory regression tests.
 
@@ -141,9 +142,9 @@ URL и JSON остаются совместимыми.
 
 **Задачи:**
 
-- [ ] Добавить Playwright или эквивалентный browser-runner без изменения production-зависимостей ядра.
-- [ ] Поднимать тестовый стек на отдельных портах с эфемерной БД.
-- [ ] Реализовать сценарии:
+- [x] Добавить Playwright или эквивалентный browser-runner без изменения production-зависимостей ядра.
+- [x] Поднимать тестовый стек на отдельных портах с эфемерной БД.
+- [x] Реализовать сценарии:
   - запуск приложения и открытие эксперимента;
   - historical run без сделок;
   - sensitivity/walk-forward/block bootstrap;
@@ -151,7 +152,7 @@ URL и JSON остаются совместимыми.
   - ошибка API не выглядит как нулевой эксперимент;
   - EN/RU и dark/light;
   - keyboard-only navigation.
-- [ ] Запускать E2E в CI отдельно от component-тестов.
+- [x] Запускать E2E в CI отдельно от component-тестов.
 
 **Критерий готовности:** критические исследовательские workflows проходят в реальном браузере против
 реальных API и PostgreSQL.
@@ -162,11 +163,11 @@ URL и JSON остаются совместимыми.
 
 **Задачи:**
 
-- [ ] Создать минимальный PostgreSQL snapshot с experiments/runs/trades старой схемы.
-- [ ] Проверить миграцию на новую схему без потери данных.
+- [x] Создать минимальный PostgreSQL snapshot с experiments/runs/trades старой схемы.
+- [x] Проверить миграцию на новую схему без потери данных.
 - [ ] Открыть старые эксперименты через API/UI.
-- [ ] Создать рядом новый v2-эксперимент и проверить различие provenance.
-- [ ] Проверить rollback на тестовой копии, не на demo-БД.
+- [x] Создать рядом новый v2-эксперимент и проверить различие provenance.
+- [x] Проверить rollback на тестовой копии, не на demo-БД.
 
 **Критерий готовности:** старые данные читаются после миграции, а новые алгоритмы не переписывают их
 исторические результаты.
@@ -178,8 +179,8 @@ URL и JSON остаются совместимыми.
 - [ ] Зафиксировать маленькие бюджеты времени/памяти для sweep, MA, Breakout, CSV и bootstrap.
 - [ ] Проверять query count для list/detail/analysis.
 - [ ] Проверять bounded memory для raw-trade insert.
-- [ ] Добавить stress case «астрономическая сетка отклоняется до тяжёлой работы» в CI.
-- [ ] Не полагаться только на wall-clock: использовать query/row/allocation counters там, где возможно.
+- [x] Добавить stress case «астрономическая сетка отклоняется до тяжёлой работы» в CI.
+- [x] Не полагаться только на wall-clock: использовать query/row/allocation counters там, где возможно.
 
 **Критерий готовности:** ухудшение сложности или неограниченный расход памяти обнаруживается тестами,
 а не только код-ревью.
@@ -192,12 +193,12 @@ URL и JSON остаются совместимыми.
 
 **Задачи:**
 
-- [ ] Создать актуальный `docs/VECTORX-ARCHITECTURE.md` с картой модулей и data flow.
-- [ ] Добавить `docs/VECTORX-RESEARCH-MODEL.md`: next-open, R/gross/net, costs, empty runs,
+- [x] Создать актуальный `../architecture.md` с картой модулей и data flow.
+- [x] Добавить `../research-model.md`: next-open, R/gross/net, costs, empty runs,
   warm-up, bootstrap boundaries, ограничения random-entry и отсутствие исполняемого stop-loss.
-- [ ] Добавить `docs/VECTORX-API.md` с endpoint contracts и ошибками.
-- [ ] Добавить `docs/VECTORX-DATA-GUIDE.md`: CSV schema, UTC, validation, `VECTORX_DATA_ROOT`.
-- [ ] Сохранить roadmap как историю, а не основной источник текущего поведения.
+- [x] Добавить `../api.md` с endpoint contracts и ошибками.
+- [x] Добавить `../data-guide.md`: CSV schema, UTC, validation, `VECTORX_DATA_ROOT`.
+- [x] Сохранить roadmap как историю, а не основной источник текущего поведения.
 
 **Критерий готовности:** исследователь может объяснить численные результаты по документации без чтения
 исходного кода.
@@ -206,9 +207,9 @@ URL и JSON остаются совместимыми.
 
 **Задачи:**
 
-- [ ] Проверить 320px, 720px и desktop layouts в EN/RU.
-- [ ] Проверить keyboard-only сценарий всех основных действий.
-- [ ] Проверить chart data alternatives и contrast в обеих темах.
+- [x] Проверить 320px, 720px и desktop layouts в EN/RU.
+- [x] Проверить keyboard-only сценарий всех основных действий.
+- [x] Проверить chart data alternatives и contrast в обеих темах.
 - [ ] Проверить screen-reader announcements для loading/error/selected states.
 
 **Критерий готовности:** задокументирован ручной accessibility checklist в дополнение к component-тестам.

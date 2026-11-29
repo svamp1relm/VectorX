@@ -1,7 +1,7 @@
 # VectorX
 
 [![CI](https://github.com/svamp1relm/VectorX/actions/workflows/ci.yml/badge.svg)](https://github.com/svamp1relm/VectorX/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 [![Release](https://img.shields.io/github/v/release/svamp1relm/VectorX)](https://github.com/svamp1relm/VectorX/releases)
 
 Исследовательская платформа для анализа торговых стратегий. Monte Carlo модели и
@@ -20,31 +20,43 @@ Platform v1"**. Что уже реализовано:
 - Out-of-sample валидация (train/test split) с indicator warm-up, in-memory срезами и
   parameter sweep батчами под общей гипотезой.
 - Robustness testing (parameter sensitivity, walk-forward, block bootstrap) — из Python,
-  через API и вкладку **Robustness** в Dashboard. Для block bootstrap эксперимент должен
-  быть сохранён с `storage.store_trades=true`.
+  через API и действие **«Проверить надёжность»** в открытом исследовании. Для block bootstrap
+  эксперимент должен быть сохранён с `storage.store_trades=true`.
 - Воспроизводимый экспорт эксперимента (JSON/Markdown) с полным provenance
   (code_version, data_version, experiment_version, analysis_version, seed).
-- Dashboard (Vue 3): список/детали экспериментов, equity/histogram графики, batches,
-  out-of-sample, robustness, сравнение Monte Carlo vs historical, тёмная/светлая тема, EN/RU.
-
-Документация по этапам (зафиксированные архитектурные решения, не переоткрывать):
-
-- [docs/VECTORX-MVP-PLAN.md](docs/VECTORX-MVP-PLAN.md) — MVP (Monte Carlo, Postgres,
-  API, dashboard).
-- [docs/VECTORX-POST-MVP-ROADMAP.md](docs/VECTORX-POST-MVP-ROADMAP.md) — исторические
-  данные, стратегии, backtest engine.
-- [docs/VECTORX-RESEARCH-PLATFORM-ROADMAP.md](docs/VECTORX-RESEARCH-PLATFORM-ROADMAP.md) —
-  raw trades, батчи, statistical toolkit, out-of-sample, robustness, экспорт.
-- [docs/VECTORX-CODE-REVIEW-REMEDIATION-PLAN.md](docs/VECTORX-CODE-REVIEW-REMEDIATION-PLAN.md) —
-  исправления resource safety, execution, метрик, хранения, OOS, UI и security.
+- Dashboard (Vue 3): понятный стартовый экран, обзор результатов и ключевых метрик, встроенный
+  RU/EN-справочник, equity/histogram графики, batches, контекстные out-of-sample и robustness
+  проверки из открытого исследования, сравнение Monte Carlo vs historical, тёмная/светлая тема.
 
 Актуальное устройство и использование:
 
-- [docs/VECTORX-ARCHITECTURE.md](docs/VECTORX-ARCHITECTURE.md) — модули, routers, БД и тестовые уровни.
-- [docs/VECTORX-RESEARCH-MODEL.md](docs/VECTORX-RESEARCH-MODEL.md) — execution, R, gross/net, OOS и bootstrap.
-- [docs/VECTORX-API.md](docs/VECTORX-API.md) — HTTP-контракты и ошибки.
-- [docs/VECTORX-DATA-GUIDE.md](docs/VECTORX-DATA-GUIDE.md) — CSV, time ranges и data sandbox.
-- [docs/VECTORX-ACCESSIBILITY-CHECKLIST.md](docs/VECTORX-ACCESSIBILITY-CHECKLIST.md) — keyboard/charts/responsive checks.
+- [Архитектура](architecture.md) — модули, routers, БД и тестовые уровни.
+- [Исследовательская модель](research-model.md) — execution, R, gross/net, OOS и bootstrap.
+- [HTTP API](api.md) — HTTP-контракты и ошибки.
+- [Руководство по данным](data-guide.md) — CSV, time ranges и data sandbox.
+- [Accessibility checklist](accessibility-checklist.md) — keyboard/charts/responsive checks.
+
+Актуальная последовательность развития продукта:
+
+- [Продуктовая дорожная карта](product-roadmap.md) — состав и критерии этапов 0–9.
+- [Этап 0](stage-0-plan.md) — последовательная подготовка сценариев, методик, данных и UX;
+  [текущий статус](stage-0/README.md).
+- [Материалы этапа 0](stage-0/README.md) — статусы шагов, объём, роли и реестр решений.
+- [Этапы 1–9](plans/sequential-development-plan.md) — последовательная поставка production-функций.
+
+Планы и зафиксированные архитектурные решения находятся в каталоге [plans/](plans/):
+
+- [MVP](plans/mvp-plan.md) — Monte Carlo, Postgres, API, dashboard.
+- [Post-MVP](plans/post-mvp-roadmap.md) — исторические данные, стратегии, backtest engine.
+- [Research Platform](plans/research-platform-roadmap.md) — raw trades, батчи, statistical toolkit,
+  out-of-sample, robustness, экспорт.
+- [Code Review Remediation](plans/code-review-remediation-plan.md) — исправления resource safety,
+  execution, метрик, хранения, OOS, UI и security.
+- [Project Improvement](plans/project-improvement-plan.md) — улучшения архитектуры, тестирования и поставки.
+- [GitHub Repository Improvement](plans/github-repository-improvement-plan.md) — CI, релизы и оформление репозитория.
+- [Residual Plan](plans/residual-plan.md) — оставшиеся задачи после выполненных этапов.
+- [Periodic Returns](plans/periodic-returns-plan.md) — план отображения доходности за понятный период.
+- [UX Simplification](plans/ux-simplification-plan.md) — упрощение продукта и встроенные пояснения.
 
 ## Что не входит
 
@@ -54,6 +66,8 @@ multiprocessing, автоматический выбор "лучших" пара
 список — в разделах Anti-scope документов выше.
 
 ## Разработка
+
+Все команды ниже выполняются из корня репозитория.
 
 ```bash
 python3 -m venv .venv
@@ -207,8 +221,8 @@ cd ..
 
 ## Сообщество
 
-- Лицензия: [MIT](LICENSE).
-- Изменения по релизам: [CHANGELOG.md](CHANGELOG.md).
-- Как внести вклад: [CONTRIBUTING.md](CONTRIBUTING.md).
-- Сообщения об уязвимостях: [SECURITY.md](SECURITY.md).
-- Правила участия: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Лицензия: [MIT](../LICENSE).
+- Изменения по релизам: [CHANGELOG.md](../CHANGELOG.md).
+- Как внести вклад: [CONTRIBUTING.md](../CONTRIBUTING.md).
+- Сообщения об уязвимостях: [SECURITY.md](../SECURITY.md).
+- Правила участия: [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md).

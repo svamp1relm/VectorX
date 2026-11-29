@@ -36,6 +36,12 @@ const historicalDetail: ExperimentDetail = {
     mean_total_return: 0.1,
     median_total_return: 0.1,
     stdev_total_return: 0.0,
+    mean_cagr: null,
+    median_cagr: null,
+    stdev_cagr: null,
+    mean_monthly_return_equivalent: null,
+    median_monthly_return_equivalent: null,
+    stdev_monthly_return_equivalent: null,
     p_negative: 0.0,
     p_ruined: 0.0,
     total_return_histogram: { edges: [0, 1], counts: [1] },
@@ -63,16 +69,18 @@ describe('OutOfSampleView', () => {
 
     const wrapper = mount(OutOfSampleView)
     await wrapper.find('[data-testid="oos-base-id"]').setValue(1)
-    await wrapper.find('[data-testid="oos-train-start"]').setValue('2024-01-01T00:00:00+00:00')
-    await wrapper.find('[data-testid="oos-train-end"]').setValue('2024-01-01T09:00:00+00:00')
-    await wrapper.find('[data-testid="oos-test-start"]').setValue('2024-01-01T10:00:00+00:00')
-    await wrapper.find('[data-testid="oos-test-end"]').setValue('2024-01-01T19:00:00+00:00')
+    await wrapper.find('[data-testid="oos-train-start"]').setValue('2024-01-01T00:00')
+    await wrapper.find('[data-testid="oos-train-end"]').setValue('2024-01-01T09:00')
+    await wrapper.find('[data-testid="oos-test-start"]').setValue('2024-01-01T10:00')
+    await wrapper.find('[data-testid="oos-test-end"]').setValue('2024-01-01T19:00')
+    expect(wrapper.get('[data-testid="oos-train-start"]').attributes('type')).toBe('datetime-local')
+    expect(wrapper.text()).toContain('Pick a date and time from the calendar or type them manually')
     await wrapper.find('[data-testid="oos-run-button"]').trigger('click')
     await flushPromises()
 
     expect(getExperiment).toHaveBeenCalledWith(1)
     expect(runOutOfSample).toHaveBeenCalledWith(
-      expect.objectContaining({ train_start: '2024-01-01T00:00:00+00:00' }),
+      expect.objectContaining({ train_start: new Date('2024-01-01T00:00').toISOString() }),
     )
     expect(wrapper.find('[data-testid="oos-delta"]').text()).toContain('1.5')
   })
@@ -80,15 +88,15 @@ describe('OutOfSampleView', () => {
   it('shows an error when the base experiment is not a historical backtest', async () => {
     getExperiment.mockResolvedValueOnce({
       ...historicalDetail,
-      spec: { type: 'monte_carlo', name: 'mc', seed: 1, runs: 1, model: { p_win: 0.5, win_r: 2, loss_r: -1, n_trades: 10, risk_unit_fraction: 0.01 }, portfolio: historicalDetail.spec.portfolio, storage: { store_trades: false } },
+      spec: { type: 'monte_carlo', name: 'mc', seed: 1, runs: 1, horizon_months: null, model: { p_win: 0.5, win_r: 2, loss_r: -1, n_trades: 10, risk_unit_fraction: 0.01 }, portfolio: historicalDetail.spec.portfolio, storage: { store_trades: false } },
     })
 
     const wrapper = mount(OutOfSampleView)
     await wrapper.find('[data-testid="oos-base-id"]').setValue(1)
-    await wrapper.find('[data-testid="oos-train-start"]').setValue('2024-01-01T00:00:00+00:00')
-    await wrapper.find('[data-testid="oos-train-end"]').setValue('2024-01-01T09:00:00+00:00')
-    await wrapper.find('[data-testid="oos-test-start"]').setValue('2024-01-01T10:00:00+00:00')
-    await wrapper.find('[data-testid="oos-test-end"]').setValue('2024-01-01T19:00:00+00:00')
+    await wrapper.find('[data-testid="oos-train-start"]').setValue('2024-01-01T00:00')
+    await wrapper.find('[data-testid="oos-train-end"]').setValue('2024-01-01T09:00')
+    await wrapper.find('[data-testid="oos-test-start"]').setValue('2024-01-01T10:00')
+    await wrapper.find('[data-testid="oos-test-end"]').setValue('2024-01-01T19:00')
     await wrapper.find('[data-testid="oos-run-button"]').trigger('click')
     await flushPromises()
 
@@ -114,6 +122,20 @@ describe('OutOfSampleView', () => {
     await flushPromises()
 
     expect(getExperiment).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Fill in train start/end')
+    expect(wrapper.text()).toContain('Fill in setup start/end')
+  })
+})
+
+
+describe('contextual OutOfSampleView', () => {
+  it('uses the selected experiment without asking for its id and returns to the result', async () => {
+    const wrapper = mount(OutOfSampleView, {
+      props: { baseExperimentId: 7, baseExperimentName: 'BTC baseline' },
+    })
+
+    expect(wrapper.find('[data-testid="oos-base-id"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('BTC baseline')
+    await wrapper.get('.back-button').trigger('click')
+    expect(wrapper.emitted('back')).toEqual([[]])
   })
 })

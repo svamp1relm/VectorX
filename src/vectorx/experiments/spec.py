@@ -52,7 +52,7 @@ class ExperimentStorageSpec(BaseModel):
 
 
 class MonteCarloExperimentSpec(BaseModel):
-    """YAML v1 shape, unchanged since the MVP plan; `type` defaults for back-compat."""
+    """YAML v1 shape with additive optional fields; `type` defaults for back-compat."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
@@ -60,6 +60,7 @@ class MonteCarloExperimentSpec(BaseModel):
     name: str
     seed: int = Field(ge=0)
     runs: int = Field(gt=0)
+    horizon_months: int | None = Field(default=None, gt=0)
     model: ExperimentModelSpec
     portfolio: ExperimentPortfolioSpec
     storage: ExperimentStorageSpec = ExperimentStorageSpec()

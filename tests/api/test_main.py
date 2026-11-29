@@ -72,6 +72,8 @@ def test_results_endpoint_has_metrics_but_not_equity(client):
     results = response.json()
     assert len(results) == 5
     assert "metrics" in results[0]
+    assert results[0]["metrics"]["cagr"] is None
+    assert results[0]["metrics"]["monthly_return_equivalent"] is None
     assert "equity_curve" not in results[0]
 
 
@@ -196,7 +198,13 @@ def test_create_historical_backtest_experiment_via_same_endpoint(client, tmp_pat
     assert body["spec"]["type"] == "historical_backtest"
 
     results = client.get(f"/experiments/{body['id']}/results").json()
-    assert results[0]["metrics"]["expectancy_theoretical"] is None
+    metrics = results[0]["metrics"]
+    assert metrics["expectancy_theoretical"] is None
+    assert metrics["period_start"] == "2024-01-01T00:00:00+00:00"
+    assert metrics["period_end"] == "2024-01-01T11:00:00+00:00"
+    assert metrics["cagr"] is not None
+    assert body["summary"]["mean_cagr"] == metrics["cagr"]
+    assert body["summary"]["mean_monthly_return_equivalent"] == metrics["monthly_return_equivalent"]
 
 
 def test_compare_expectancy_endpoint_converts_risk_units(client, tmp_path):
@@ -624,3 +632,19 @@ def test_block_bootstrap_endpoint_returns_404_for_unknown_experiment(client):
     )
 
     assert response.status_code == 404
+
+
+
+def test_monte_carlo_horizon_is_exposed_in_spec_metrics_and_summary(client):
+    response = client.post("/experiments", json={**VALID_SPEC, "runs": 1, "horizon_months": 24})
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["spec"]["horizon_months"] == 24
+    assert body["summary"]["mean_cagr"] is not None
+
+    metrics = client.get(f"/experiments/{body['id']}/results").json()[0]["metrics"]
+    assert metrics["period_start"] is None
+    assert metrics["period_end"] is None
+    assert metrics["period_years"] == 2.0
+    assert metrics["cagr"] == body["summary"]["mean_cagr"]

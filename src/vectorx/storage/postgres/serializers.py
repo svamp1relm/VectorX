@@ -5,6 +5,8 @@ is deliberately excluded from `metrics_extra` and stored only in its own
 native-float database column (see `vectorx.storage.postgres.models`).
 """
 
+from datetime import datetime
+
 from vectorx.core.errors import VectorXError
 from vectorx.core.types import (
     EquityPoint,
@@ -27,6 +29,11 @@ def metrics_extra_to_json(metrics: Metrics) -> dict:
         "avg_loss": metrics.avg_loss,
         "avg_trade": metrics.avg_trade,
         "variance": metrics.variance,
+        "period_start": metrics.period_start.isoformat() if metrics.period_start else None,
+        "period_end": metrics.period_end.isoformat() if metrics.period_end else None,
+        "period_years": metrics.period_years,
+        "cagr": metrics.cagr,
+        "monthly_return_equivalent": metrics.monthly_return_equivalent,
     }
 
 
@@ -71,6 +78,13 @@ def metrics_extra_from_json(
         expectancy_sample_net=expectancy_sample_net,
         win_rate_net=win_rate_net,
         profit_factor_net=profit_factor_net,
+        period_start=(
+            datetime.fromisoformat(extra["period_start"]) if extra.get("period_start") else None
+        ),
+        period_end=datetime.fromisoformat(extra["period_end"]) if extra.get("period_end") else None,
+        period_years=extra.get("period_years"),
+        cagr=extra.get("cagr"),
+        monthly_return_equivalent=extra.get("monthly_return_equivalent"),
     )
 
 
@@ -168,6 +182,12 @@ def summary_to_json(summary: ExperimentSummary) -> dict:
         "mean_total_return": summary.mean_total_return,
         "median_total_return": summary.median_total_return,
         "stdev_total_return": summary.stdev_total_return,
+        "mean_cagr": summary.mean_cagr,
+        "median_cagr": summary.median_cagr,
+        "stdev_cagr": summary.stdev_cagr,
+        "mean_monthly_return_equivalent": summary.mean_monthly_return_equivalent,
+        "median_monthly_return_equivalent": summary.median_monthly_return_equivalent,
+        "stdev_monthly_return_equivalent": summary.stdev_monthly_return_equivalent,
         "p_negative": summary.p_negative,
         "p_ruined": summary.p_ruined,
         "total_return_histogram": _histogram_to_json(summary.total_return_histogram),
@@ -182,6 +202,12 @@ def summary_from_json(data: dict) -> ExperimentSummary:
         mean_total_return=data["mean_total_return"],
         median_total_return=data["median_total_return"],
         stdev_total_return=data["stdev_total_return"],
+        mean_cagr=data.get("mean_cagr"),
+        median_cagr=data.get("median_cagr"),
+        stdev_cagr=data.get("stdev_cagr"),
+        mean_monthly_return_equivalent=data.get("mean_monthly_return_equivalent"),
+        median_monthly_return_equivalent=data.get("median_monthly_return_equivalent"),
+        stdev_monthly_return_equivalent=data.get("stdev_monthly_return_equivalent"),
         p_negative=data["p_negative"],
         p_ruined=data["p_ruined"],
         total_return_histogram=_histogram_from_json(data["total_return_histogram"]),

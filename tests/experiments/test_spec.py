@@ -350,3 +350,44 @@ def test_spec_rejects_invalid_seed_and_runs(field, value):
                 field: value,
             }
         )
+
+
+
+def test_monte_carlo_horizon_defaults_to_none_and_accepts_positive_months():
+    default_spec = parse_experiment_spec(
+        {
+            "name": "x",
+            "seed": 1,
+            "runs": 1,
+            "model": {"p_win": 0.5, "win_r": 2.0, "loss_r": -1.0, "n_trades": 10},
+            "portfolio": {"initial_capital": 10000, "risk_per_trade": 0.01},
+        }
+    )
+    with_horizon = parse_experiment_spec(
+        {
+            "name": "x",
+            "seed": 1,
+            "runs": 1,
+            "horizon_months": 24,
+            "model": {"p_win": 0.5, "win_r": 2.0, "loss_r": -1.0, "n_trades": 10},
+            "portfolio": {"initial_capital": 10000, "risk_per_trade": 0.01},
+        }
+    )
+
+    assert default_spec.horizon_months is None
+    assert with_horizon.horizon_months == 24
+
+
+@pytest.mark.parametrize("horizon_months", [0, -1, 1.5])
+def test_monte_carlo_horizon_must_be_a_positive_integer(horizon_months):
+    with pytest.raises(ValidationError):
+        parse_experiment_spec(
+            {
+                "name": "x",
+                "seed": 1,
+                "runs": 1,
+                "horizon_months": horizon_months,
+                "model": {"p_win": 0.5, "win_r": 2.0, "loss_r": -1.0, "n_trades": 10},
+                "portfolio": {"initial_capital": 10000, "risk_per_trade": 0.01},
+            }
+        )

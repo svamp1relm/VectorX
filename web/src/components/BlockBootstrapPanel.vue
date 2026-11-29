@@ -46,7 +46,8 @@ async function run() {
 
 <template>
   <section>
-    <h3>{{ t('robustness.blockBootstrapTitle') }}</h3>
+    <h2>{{ t('robustness.blockBootstrapTitle') }}</h2>
+    <p class="panel-description">{{ t('robustness.blockBootstrapDescription') }}</p>
     <p>{{ t('robustness.rawTradesRequired') }}</p>
     <div class="comparison-controls">
       <label><span>{{ t('robustness.blockSize') }}</span><input v-model.number="blockSize" type="number" min="1" data-testid="block-size" /></label>

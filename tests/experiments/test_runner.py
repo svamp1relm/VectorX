@@ -296,3 +296,43 @@ def test_historical_experiment_without_trades_returns_empty_result(tmp_path):
     assert result.summary.r_multiple_histogram.edges == ()
     assert result.summary.r_multiple_histogram.counts == ()
     assert result.summary.expectancy.historical is None
+
+
+
+def test_monte_carlo_without_horizon_has_no_calendar_metrics():
+    result = run_experiment(_spec(runs=2))
+
+    assert result.spec.horizon_months is None
+    assert all(run.metrics.period_years is None for run in result.run_results)
+    assert all(run.metrics.cagr is None for run in result.run_results)
+    assert result.summary.mean_cagr is None
+    assert result.summary.mean_monthly_return_equivalent is None
+
+
+def test_monte_carlo_horizon_produces_time_based_metrics_without_changing_total_return():
+    baseline = run_experiment(_spec(runs=2))
+    with_horizon = run_experiment(_spec(runs=2, horizon_months=24))
+
+    assert with_horizon.summary.mean_total_return == baseline.summary.mean_total_return
+    assert all(
+        actual.metrics.total_return == expected.metrics.total_return
+        for actual, expected in zip(with_horizon.run_results, baseline.run_results, strict=True)
+    )
+    assert all(run.metrics.period_years == 2.0 for run in with_horizon.run_results)
+    assert all(run.metrics.cagr is not None for run in with_horizon.run_results)
+    assert with_horizon.summary.mean_cagr is not None
+
+
+def test_historical_metrics_include_actual_scored_period(tmp_path):
+    csv_path = _write_csv(tmp_path, [100.0, 100.0, 100.0])
+
+    result = run_experiment(_historical_spec(csv_path))
+
+    metrics = result.run_results[0].metrics
+    assert metrics.period_start == _START
+    assert metrics.period_end == _START + timedelta(hours=2)
+    assert metrics.period_years == pytest.approx(2.0 / (365.25 * 24.0))
+    assert metrics.total_return == 0.0
+    assert metrics.cagr == 0.0
+    assert metrics.monthly_return_equivalent == 0.0
+    assert result.summary.mean_cagr == 0.0

@@ -417,7 +417,8 @@ vectorx/
 ├── configs/experiments/
 ├── tests/
 ├── docker-compose.yml
-├── docs/
-│   └── VECTORX-MVP-PLAN.md   # этот файл
-└── README.md
+└── docs/
+    ├── plans/
+    │   └── mvp-plan.md   # этот файл
+    └── README.md
 ```

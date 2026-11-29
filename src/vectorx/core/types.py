@@ -146,6 +146,11 @@ class Metrics:
     expectancy_sample_net: float | None = None
     win_rate_net: float | None = None
     profit_factor_net: float | None = None
+    period_start: datetime | None = None
+    period_end: datetime | None = None
+    period_years: float | None = None
+    cagr: float | None = None
+    monthly_return_equivalent: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,3 +188,9 @@ class ExperimentSummary:
     total_return_histogram: HistogramBins
     r_multiple_histogram: HistogramBins
     expectancy: ExpectancyComparison | None = None
+    mean_cagr: float | None = None
+    median_cagr: float | None = None
+    stdev_cagr: float | None = None
+    mean_monthly_return_equivalent: float | None = None
+    median_monthly_return_equivalent: float | None = None
+    stdev_monthly_return_equivalent: float | None = None

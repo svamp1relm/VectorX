@@ -60,6 +60,11 @@ def test_metrics_extra_round_trip_excludes_profit_factor():
         "avg_loss": -1.0,
         "avg_trade": 49.24,
         "variance": 2.25,
+        "period_start": None,
+        "period_end": None,
+        "period_years": None,
+        "cagr": None,
+        "monthly_return_equivalent": None,
     }
 
 
@@ -161,3 +166,48 @@ def test_legacy_summary_without_expectancy_loads_as_none():
     rebuilt = summary_from_json(as_json)
 
     assert rebuilt.expectancy is None
+
+
+
+def test_legacy_metrics_and_summary_without_time_fields_load_as_none():
+    extra = {
+        "trades": 4,
+        "wins": 2,
+        "losses": 2,
+        "avg_win": 2.0,
+        "avg_loss": -1.0,
+        "avg_trade": 49.24,
+        "variance": 2.25,
+    }
+
+    metrics = metrics_extra_from_json(
+        extra,
+        expectancy_theoretical=0.5,
+        expectancy_sample=0.5,
+        win_rate=0.5,
+        total_return=0.0197,
+        max_drawdown=0.01,
+        profit_factor=2.0,
+        stdev=1.5,
+        ruined=False,
+    )
+    summary = summary_from_json(
+        {
+            "runs": 1,
+            "mean_total_return": 0.0197,
+            "median_total_return": 0.0197,
+            "stdev_total_return": 0.0,
+            "p_negative": 0.0,
+            "p_ruined": 0.0,
+            "total_return_histogram": {"edges": [0.0, 1.0], "counts": [1]},
+            "r_multiple_histogram": {"edges": [-1.0, 2.0], "counts": [1]},
+        }
+    )
+
+    assert metrics.period_start is None
+    assert metrics.period_end is None
+    assert metrics.period_years is None
+    assert metrics.cagr is None
+    assert metrics.monthly_return_equivalent is None
+    assert summary.mean_cagr is None
+    assert summary.mean_monthly_return_equivalent is None

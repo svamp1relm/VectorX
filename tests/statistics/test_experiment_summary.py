@@ -70,3 +70,34 @@ def test_r_multiple_histogram_covers_all_trades():
 def test_rejects_empty_run_metrics():
     with pytest.raises(EmptyTradesError):
         compute_experiment_summary((), all_r_multiples=[1.0])
+
+
+
+def test_time_based_metrics_are_aggregated_per_run():
+    from dataclasses import replace
+
+    run_metrics = (
+        replace(_metrics(0.10, False), cagr=0.10, monthly_return_equivalent=0.008),
+        replace(_metrics(0.21, False), cagr=0.20, monthly_return_equivalent=0.016),
+    )
+
+    summary = compute_experiment_summary(run_metrics, [1.0])
+
+    assert summary.mean_cagr == pytest.approx(0.15)
+    assert summary.median_cagr == pytest.approx(0.15)
+    assert summary.stdev_cagr == pytest.approx(0.05)
+    assert summary.mean_monthly_return_equivalent == pytest.approx(0.012)
+
+
+def test_time_based_aggregates_are_unavailable_if_any_run_is_missing_them():
+    from dataclasses import replace
+
+    run_metrics = (
+        replace(_metrics(0.10, False), cagr=0.10, monthly_return_equivalent=0.008),
+        _metrics(0.21, False),
+    )
+
+    summary = compute_experiment_summary(run_metrics, [1.0])
+
+    assert summary.mean_cagr is None
+    assert summary.mean_monthly_return_equivalent is None

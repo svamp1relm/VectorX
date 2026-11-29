@@ -28,6 +28,12 @@ def compute_experiment_summary(
     mean_total_return = sum(total_returns) / runs
     median_total_return = statistics.median(total_returns)
     variance = sum((tr - mean_total_return) ** 2 for tr in total_returns) / runs
+    mean_cagr, median_cagr, stdev_cagr = _optional_aggregates(
+        [metrics.cagr for metrics in run_metrics]
+    )
+    mean_monthly, median_monthly, stdev_monthly = _optional_aggregates(
+        [metrics.monthly_return_equivalent for metrics in run_metrics]
+    )
 
     return ExperimentSummary(
         runs=runs,
@@ -39,4 +45,21 @@ def compute_experiment_summary(
         total_return_histogram=compute_histogram_bins(total_returns),
         r_multiple_histogram=compute_histogram_bins(all_r_multiples),
         expectancy=expectancy,
+        mean_cagr=mean_cagr,
+        median_cagr=median_cagr,
+        stdev_cagr=stdev_cagr,
+        mean_monthly_return_equivalent=mean_monthly,
+        median_monthly_return_equivalent=median_monthly,
+        stdev_monthly_return_equivalent=stdev_monthly,
     )
+
+
+def _optional_aggregates(
+    values: list[float | None],
+) -> tuple[float | None, float | None, float | None]:
+    if any(value is None for value in values):
+        return None, None, None
+    populated = [value for value in values if value is not None]
+    mean = sum(populated) / len(populated)
+    variance = sum((value - mean) ** 2 for value in populated) / len(populated)
+    return mean, statistics.median(populated), variance**0.5

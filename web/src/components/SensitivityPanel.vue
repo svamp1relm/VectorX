@@ -50,7 +50,8 @@ async function run() {
 
 <template>
   <section>
-    <h3>{{ t('robustness.sensitivityTitle') }}</h3>
+    <h2>{{ t('robustness.sensitivityTitle') }}</h2>
+    <p class="panel-description">{{ t('robustness.sensitivityDescription') }}</p>
     <div class="comparison-controls">
       <label>
         <span>{{ t('batches.grid') }}</span>

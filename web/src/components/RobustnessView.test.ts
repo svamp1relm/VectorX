@@ -41,6 +41,12 @@ const historicalDetail: ExperimentDetail = {
     mean_total_return: 0.1,
     median_total_return: 0.1,
     stdev_total_return: 0,
+    mean_cagr: null,
+    median_cagr: null,
+    stdev_cagr: null,
+    mean_monthly_return_equivalent: null,
+    median_monthly_return_equivalent: null,
+    stdev_monthly_return_equivalent: null,
     p_negative: 0,
     p_ruined: 0,
     total_return_histogram: { edges: [0, 1], counts: [1] },
@@ -130,14 +136,16 @@ describe('RobustnessView', () => {
     })
     const wrapper = mount(RobustnessView)
     await wrapper.get('[data-testid="robustness-base-id"]').setValue(26)
-    await wrapper.get('[data-testid="walk-forward-start"]').setValue('2024-01-01T00:00:00+00:00')
-    await wrapper.get('[data-testid="walk-forward-end"]').setValue('2025-01-01T00:00:00+00:00')
+    await wrapper.get('[data-testid="walk-forward-start"]').setValue('2024-01-01T00:00')
+    await wrapper.get('[data-testid="walk-forward-end"]').setValue('2025-01-01T00:00')
 
     await wrapper.get('[data-testid="walk-forward-run"]').trigger('click')
     await flushPromises()
 
     expect(runWalkForward).toHaveBeenCalledWith(expect.objectContaining({
       base: historicalDetail.spec,
+      start: new Date('2024-01-01T00:00').toISOString(),
+      end: new Date('2025-01-01T00:00').toISOString(),
       train_window_days: 365,
       test_window_days: 90,
       step_days: 90,
@@ -159,8 +167,8 @@ describe('RobustnessView', () => {
     })
     const wrapper = mount(RobustnessView)
     await wrapper.get('[data-testid="robustness-base-id"]').setValue(1)
-    await wrapper.get('[data-testid="walk-forward-start"]').setValue('2024-01-01T00:00:00+00:00')
-    await wrapper.get('[data-testid="walk-forward-end"]').setValue('2025-01-01T00:00:00+00:00')
+    await wrapper.get('[data-testid="walk-forward-start"]').setValue('2024-01-01T00:00')
+    await wrapper.get('[data-testid="walk-forward-end"]').setValue('2025-01-01T00:00')
 
     await wrapper.get('[data-testid="walk-forward-run"]').trigger('click')
     await flushPromises()
@@ -201,5 +209,23 @@ describe('RobustnessView', () => {
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('no raw trades')
+  })
+})
+
+
+describe('contextual RobustnessView', () => {
+  it('passes the selected experiment to every panel and returns to the result', async () => {
+    const wrapper = mount(RobustnessView, {
+      props: { baseExperimentId: 26, baseExperimentName: 'BTC baseline' },
+    })
+
+    expect(wrapper.find('[data-testid="robustness-base-id"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('BTC baseline')
+    expect(wrapper.findComponent({ name: 'SensitivityPanel' }).props('baseExperimentId')).toBe(26)
+    expect(wrapper.findComponent({ name: 'WalkForwardPanel' }).props('baseExperimentId')).toBe(26)
+    expect(wrapper.findComponent({ name: 'BlockBootstrapPanel' }).props('baseExperimentId')).toBe(26)
+
+    await wrapper.get('.back-button').trigger('click')
+    expect(wrapper.emitted('back')).toEqual([[]])
   })
 })

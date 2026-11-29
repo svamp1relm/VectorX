@@ -13,7 +13,7 @@ cd web && npm ci
 
 ## Перед изменениями
 
-- Прочитайте `docs/VECTORX-ARCHITECTURE.md` и `docs/VECTORX-RESEARCH-MODEL.md`.
+- Прочитайте `docs/architecture.md` и `docs/research-model.md`.
 - Для численных изменений сначала определите backward compatibility и версии алгоритмов.
 - Не добавляйте live trading, биржевые ключи или внешнюю инфраструктуру без отдельного решения.
 - Не включайте `.env`, credentials, demo volumes и test artifacts в коммит.

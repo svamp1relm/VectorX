@@ -69,14 +69,40 @@ describe('App', () => {
     expect(wrapper.findComponent({ name: 'ExperimentsList' }).exists()).toBe(true)
   })
 
-  it('switches to the robustness view', async () => {
+  it('opens the plain-language guide from the main navigation', async () => {
     const wrapper = mount(App)
     const viewSwitch = wrapper.get('[data-testid="view-switch"]')
 
-    await viewSwitch.findAll('button')[3].trigger('click')
+    await viewSwitch.findAll('button')[2].trigger('click')
 
-    expect(wrapper.findComponent({ name: 'RobustnessView' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'GlossaryView' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'OutOfSampleView' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'RobustnessView' }).exists()).toBe(false)
+  })
+
+  it('opens OOS in the context of the selected experiment and returns to its detail', async () => {
+    const wrapper = mount(App)
+    await wrapper.findComponent({ name: 'ExperimentsList' }).vm.$emit('select', 7)
+    await wrapper.findComponent({ name: 'ExperimentDetail' }).vm.$emit('open-check', 'oos', 'BTC test')
+
+    const oos = wrapper.findComponent({ name: 'OutOfSampleView' })
+    expect(oos.exists()).toBe(true)
+    expect(oos.props('baseExperimentId')).toBe(7)
+    expect(oos.props('baseExperimentName')).toBe('BTC test')
+
+    await oos.vm.$emit('back')
+    expect(wrapper.findComponent({ name: 'ExperimentDetail' }).exists()).toBe(true)
+  })
+
+  it('opens robustness in the context of the selected experiment', async () => {
+    const wrapper = mount(App)
+    await wrapper.findComponent({ name: 'ExperimentsList' }).vm.$emit('select', 9)
+    await wrapper.findComponent({ name: 'ExperimentDetail' }).vm.$emit('open-check', 'robustness', 'Model test')
+
+    const robustness = wrapper.findComponent({ name: 'RobustnessView' })
+    expect(robustness.exists()).toBe(true)
+    expect(robustness.props('baseExperimentId')).toBe(9)
+    expect(robustness.props('baseExperimentName')).toBe('Model test')
   })
 
   it('switches the interface language between English and Russian', async () => {
@@ -84,16 +110,16 @@ describe('App', () => {
     const languageSwitch = wrapper.get('[data-testid="language-switch"]')
 
     expect(languageSwitch.text()).toContain('EN')
-    expect(wrapper.text()).toContain('Experiments')
+    expect(wrapper.text()).toContain('Research')
 
     await languageSwitch.findAll('button')[1].trigger('click')
 
-    expect(wrapper.text()).toContain('Эксперименты')
+    expect(wrapper.text()).toContain('Исследования')
     expect(window.localStorage.getItem('vectorx.locale')).toBe('ru')
 
     await languageSwitch.findAll('button')[0].trigger('click')
 
-    expect(wrapper.text()).toContain('Experiments')
+    expect(wrapper.text()).toContain('Research')
   })
 
   it('switches between light and dark themes', async () => {

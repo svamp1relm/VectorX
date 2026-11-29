@@ -1,6 +1,6 @@
 # VectorX — Research Platform Roadmap (Фазы 18+)
 
-Документ фиксирует согласованный roadmap после завершения Фазы 17 (`docs/VECTORX-POST-MVP-ROADMAP.md`).
+Документ фиксирует согласованный roadmap после завершения Фазы 17 (`post-mvp-roadmap.md`).
 Как и в предыдущих документах — реализация по фазам с паузой. После каждой фазы: стоп, отчёт, проверки,
 список файлов. Следующая фаза — только после подтверждения.
 
@@ -62,24 +62,26 @@ Random-entry) — `Strategy` protocol уже это позволяет, но п�
 ## Архитектурная идея
 
 ```
-Фаза 18a (raw trades + data_version)   ──┐
-Фаза 18b (time-range slicing)          ──┼──→ Фаза 18c (batches/sweep + hypothesis)
-                                           │
-                                           ↓
-                              Фаза 19 (statistical toolkit + benchmarks)
-                                           ↓
-                              Фаза 20 (Out-of-Sample Validation)
-                                           ↓
-                              Фаза 21 (Robustness Testing)
-                                           ↓
-                              Фаза 22 (Multiple Strategies — лакмус генерализуемости)
-                                           ↓
-                              Фаза 23 (Research Dashboard — unification pass)
-                                           ↓
-                              Фаза 24 (Reproducible Research / Export)
+Фаза 18a (raw trades + data_version)
+   ↓
+Фаза 18b (time-range slicing)
+   ↓
+Фаза 18c (batches/sweep + hypothesis)
+   ↓
+Фаза 19 (statistical toolkit + benchmarks)
+   ↓
+Фаза 20 (Out-of-Sample Validation)
+   ↓
+Фаза 21 (Robustness Testing)
+   ↓
+Фаза 22 (Multiple Strategies — лакмус генерализуемости)
+   ↓
+Фаза 23 (Research Dashboard — unification pass)
+   ↓
+Фаза 24 (Reproducible Research / Export)
 ```
 
-18a и 18b независимы друг от друга (можно в любом порядке или параллельно); оба обязательны до 18c.
+Сначала последовательно выполняются 18a и 18b, затем 18c; все три фазы обязательны.
 Дальше — строго последовательно. Ни одна фаза не должна требовать возврата в архитектуру предыдущей —
 это явная цель данного порядка (см. "Критика исходного порядка" ниже).
 
@@ -498,7 +500,7 @@ reproducible report):
 
 ## Anti-scope (явно вне этого этапа)
 
-Всё из `docs/VECTORX-POST-MVP-ROADMAP.md` (MEXC/CCXT/live trading/реальные ордера, WebSocket/Redis/
+Всё из `post-mvp-roadmap.md` (MEXC/CCXT/live trading/реальные ордера, WebSocket/Redis/
 Kafka/Kubernetes, ML, short-позиции) плюс:
 
 - Автоматический выбор "лучших" параметров по OOS/robustness — решение остаётся за исследователем.

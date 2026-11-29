@@ -2,7 +2,7 @@
 
 v1 is a plain enum with no confidence/weight/size — extending it is explicitly
 out of scope until a strategy actually needs it (see
-`docs/VECTORX-POST-MVP-ROADMAP.md`, Фаза 13).
+`docs/plans/post-mvp-roadmap.md`, Фаза 13).
 """
 
 from enum import StrEnum

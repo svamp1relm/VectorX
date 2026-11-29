@@ -48,6 +48,12 @@ const baseExperiment: ExperimentDetail = {
     mean_total_return: 0.1,
     median_total_return: 0.1,
     stdev_total_return: 0.0,
+    mean_cagr: null,
+    median_cagr: null,
+    stdev_cagr: null,
+    mean_monthly_return_equivalent: null,
+    median_monthly_return_equivalent: null,
+    stdev_monthly_return_equivalent: null,
     p_negative: 0.0,
     p_ruined: 0.0,
     total_return_histogram: { edges: [0, 1], counts: [1] },
@@ -84,7 +90,7 @@ describe('BatchesList', () => {
     const wrapper = mount(BatchesList)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('No batches yet.')
+    expect(wrapper.text()).toContain('No comparison batches yet.')
   })
 
   it('shows a validation error when base id or hypothesis is missing', async () => {
@@ -96,7 +102,7 @@ describe('BatchesList', () => {
     await flushPromises()
 
     expect(createBatch).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Fill in base experiment id and hypothesis')
+    expect(wrapper.text()).toContain('Choose a base experiment and enter a hypothesis')
   })
 
   it('shows an error for invalid grid JSON', async () => {

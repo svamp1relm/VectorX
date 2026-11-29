@@ -7,11 +7,11 @@
 
 Документ фиксирует порядок устранения проблем, найденных при код-ревью. Это план реализации, а не отчёт о уже внесённых исправлениях.
 
-## Результат реализации — выполнено
+## Результат реализации — основные фазы выполнены
 
-**Дата завершения:** 2026-11-19.
+**Дата основной реализации:** 2026-11-19.
 
-Все фазы реализованы:
+Основные фазы реализованы:
 
 - preflight/aggregate guards для sweep, Monte Carlo, walk-forward и bootstrap;
 - finite/OHLCV/CSV/seed/AwareDatetime валидация;
@@ -30,6 +30,8 @@
 `downgrade base → upgrade head`, реальные API/OOS/robustness сценарии. Визуальная проверка
 320px в браузере не автоматизирована; responsive-правила и keyboard interactions покрыты
 компонентными тестами и production build.
+
+Частичные и невыполненные пункты оставлены открытыми и сведены в `residual-plan.md`.
 
 ## 1. Цели
 
@@ -60,10 +62,10 @@
 
 ### Работы
 
-- [ ] Записать эталонные результаты небольших Monte Carlo и historical экспериментов: метрики, equity, R-значения, API JSON и export.
+- [x] Записать эталонные результаты небольших Monte Carlo и historical экспериментов: метрики, equity, R-значения, API JSON и export.
 - [ ] Добавить query-count fixture для PostgreSQL и измерить запросы `GET /experiments`, detail, results, equity и analysis.
 - [ ] Измерить память/время на малых входах для sweep, walk-forward, bootstrap и CSV, чтобы регрессии можно было проверять без тяжёлого CI.
-- [ ] Отметить, какие существующие тесты закрепляют ошибочную same-close семантику и должны быть изменены, а какие являются настоящими regression-тестами.
+- [x] Отметить, какие существующие тесты закрепляют ошибочную same-close семантику и должны быть изменены, а какие являются настоящими regression-тестами.
 
 ### Новые тесты
 
@@ -83,10 +85,10 @@
 
 **Проблема:** `src/vectorx/experiments/sweep.py:56` материализует декартово произведение до лимита.
 
-- [ ] Вычислять размер через `math.prod(len(values) for values in grid.values())` до `itertools.product`.
-- [ ] Немедленно отклонять пустой список значений с понятной доменной ошибкой.
-- [ ] После preflight генерировать комбинации лениво.
-- [ ] Добавить совокупный бюджет `sum(runs * n_trades)` для batch и sensitivity, а не только лимит 100 спецификаций.
+- [x] Вычислять размер через `math.prod(len(values) for values in grid.values())` до `itertools.product`.
+- [x] Немедленно отклонять пустой список значений с понятной доменной ошибкой.
+- [x] После preflight генерировать комбинации лениво.
+- [x] Добавить совокупный бюджет `sum(runs * n_trades)` для batch и sensitivity, а не только лимит 100 спецификаций.
 - [ ] Добавить независимые лимиты `runs` и `n_trades`, поскольку произведение само по себе не ограничивает число ORM/DOM-объектов.
 
 **Тесты:**
@@ -102,9 +104,9 @@
 
 **Проблема:** окна полностью генерируются до проверки в `api/main.py:320`.
 
-- [ ] Вычислять количество полных окон арифметически или передавать `max_windows` в генератор.
-- [ ] Прерывать работу при попытке создать 101-е окно.
-- [ ] Сохранить текущие inclusive-границы и `_MIN_GAP` без изменения численной семантики.
+- [x] Вычислять количество полных окон арифметически или передавать `max_windows` в генератор.
+- [x] Прерывать работу при попытке создать 101-е окно.
+- [x] Сохранить текущие inclusive-границы и `_MIN_GAP` без изменения численной семантики.
 
 **Тесты:**
 
@@ -117,12 +119,12 @@
 
 **Проблема:** NaN/Infinity проходят односторонние сравнения; OHLCV допускает неположительные и нефинитные цены.
 
-- [ ] Требовать `math.isfinite` для всех float-параметров модели, портфеля, стратегий и analysis.
-- [ ] Установить `allow_inf_nan=False`/эквивалентные ограничения на Pydantic-полях.
-- [ ] Требовать строго положительные OHLC и конечный неотрицательный volume.
-- [ ] Проверять CSV-строки на отсутствующие значения; превращать `TypeError`, `ValueError` и ожидаемые `OSError` в `InvalidMarketDataError`.
-- [ ] Ограничить seed неотрицательным целым на YAML/API/library-границах.
-- [ ] Использовать `AwareDatetime` для OOS и всех новых time-range контрактов.
+- [x] Требовать `math.isfinite` для всех float-параметров модели, портфеля, стратегий и analysis.
+- [x] Установить `allow_inf_nan=False`/эквивалентные ограничения на Pydantic-полях.
+- [x] Требовать строго положительные OHLC и конечный неотрицательный volume.
+- [x] Проверять CSV-строки на отсутствующие значения; превращать `TypeError`, `ValueError` и ожидаемые `OSError` в `InvalidMarketDataError`.
+- [x] Ограничить seed неотрицательным целым на YAML/API/library-границах.
+- [x] Использовать `AwareDatetime` для OOS и всех новых time-range контрактов.
 
 **Тесты:**
 
@@ -145,12 +147,12 @@
 
 **Проблема:** сигнал по close свечи исполняется по тому же close в `src/vectorx/backtest/engine.py:43-47`.
 
-- [ ] Разделить `signal_ts` и `execution_ts`.
-- [ ] Сигнал на свече `t` исполнять по open свечи `t+1`.
-- [ ] Повторный сигнал до исполнения не должен создавать pyramiding или short.
-- [ ] Зафиксировать обработку последнего сигнала: он не исполняется без следующей свечи; уже открытая позиция закрывается по явному end-of-data правилу.
-- [ ] Обновить timestamps, `pnl`, R-формулу и документацию стратегий.
-- [ ] Увеличить `EXPERIMENT_VERSION`, поскольку historical результаты изменятся.
+- [x] Разделить `signal_ts` и `execution_ts`.
+- [x] Сигнал на свече `t` исполнять по open свечи `t+1`.
+- [x] Повторный сигнал до исполнения не должен создавать pyramiding или short.
+- [x] Зафиксировать обработку последнего сигнала: он не исполняется без следующей свечи; уже открытая позиция закрывается по явному end-of-data правилу.
+- [x] Обновить timestamps, `pnl`, R-формулу и документацию стратегий.
+- [x] Увеличить `EXPERIMENT_VERSION`, поскольку historical результаты изменятся.
 
 **Тесты:**
 
@@ -165,11 +167,11 @@
 
 **Проблема:** пустой `Trade[]` приводит к `EmptyTradesError`.
 
-- [ ] Для historical empty run создавать equity из начального капитала, `total_return=0`, `max_drawdown=0`, `trades=wins=losses=0`.
-- [ ] Trade-derived значения (`expectancy`, win rate, profit factor, Sharpe и др.) представлять как `null`/недоступные, а не нули.
-- [ ] Определить явный empty-histogram контракт и поддержать его в API/UI.
-- [ ] Monte Carlo с `n_trades=0` по-прежнему отклонять на валидации.
-- [ ] Analysis для empty run возвращает понятное «недостаточно сделок», без 500.
+- [x] Для historical empty run создавать equity из начального капитала, `total_return=0`, `max_drawdown=0`, `trades=wins=losses=0`.
+- [x] Trade-derived значения (`expectancy`, win rate, profit factor, Sharpe и др.) представлять как `null`/недоступные, а не нули.
+- [x] Определить явный empty-histogram контракт и поддержать его в API/UI.
+- [x] Monte Carlo с `n_trades=0` по-прежнему отклонять на валидации.
+- [x] Analysis для empty run возвращает понятное «недостаточно сделок», без 500.
 
 **Тесты:**
 
@@ -190,16 +192,16 @@ Backtest не использует будущую информацию для и
 
 ### Работы
 
-- [ ] Сохранить `Trade.r_multiple` как gross R.
-- [ ] Добавить `Trade.net_r_multiple = r_multiple - commission_r - slippage_r` в sized trade.
-- [ ] Добавить nullable `net_r_multiple` в `trades` через Alembic для совместимости со старыми записями.
-- [ ] Не менять молча существующие gross-поля. Добавить явные net-метрики: expectancy, win rate, profit factor и risk-adjusted/significance.
-- [ ] Expectancy comparison сравнивает только оценки с одинаковым `cost_basis`; theoretical gross не сравнивается с sample net без явного предупреждения.
-- [ ] Для historical significance использовать dependence-aware вариант либо явно показывать i.i.d.-ограничение.
-- [ ] Sharpe/Sortino подписать как gross/net, per-trade и unannualized.
-- [ ] Calmar для нескольких runs считать per run и показывать распределение; не делить mean return одного набора на max drawdown другого.
-- [ ] Показывать commission/slippage для всех типов экспериментов в UI/export.
-- [ ] Обновить `EXPERIMENT_VERSION`/`ANALYSIS_VERSION` по фактически изменённым алгоритмам.
+- [x] Сохранить `Trade.r_multiple` как gross R.
+- [x] Добавить `Trade.net_r_multiple = r_multiple - commission_r - slippage_r` в sized trade.
+- [x] Добавить nullable `net_r_multiple` в `trades` через Alembic для совместимости со старыми записями.
+- [x] Не менять молча существующие gross-поля. Добавить явные net-метрики: expectancy, win rate, profit factor и risk-adjusted/significance.
+- [x] Expectancy comparison сравнивает только оценки с одинаковым `cost_basis`; theoretical gross не сравнивается с sample net без явного предупреждения.
+- [x] Для historical significance использовать dependence-aware вариант либо явно показывать i.i.d.-ограничение.
+- [x] Sharpe/Sortino подписать как gross/net, per-trade и unannualized.
+- [x] Calmar для нескольких runs считать per run и показывать распределение; не делить mean return одного набора на max drawdown другого.
+- [x] Показывать commission/slippage для всех типов экспериментов в UI/export.
+- [x] Обновить `EXPERIMENT_VERSION`/`ANALYSIS_VERSION` по фактически изменённым алгоритмам.
 
 ### Тесты
 
@@ -224,10 +226,10 @@ Backtest не использует будущую информацию для и
 **Проблема:** summary-запросы восстанавливают все runs и trades.
 
 - [ ] Добавить отдельные repository-методы для summary list, detail metadata, runs, одной equity curve и analysis R-values.
-- [ ] `GET /experiments` и batch detail использовать summary-only SQL без `TradeRow`.
-- [ ] Analysis читать только `r_multiple`/`net_r_multiple`, без ORM-гидратации всех остальных полей.
-- [ ] Не перечитывать полный эксперимент сразу после сохранения, если in-memory результат достаточен.
-- [ ] Добавить pagination для experiments и runs; ограничить размер страницы.
+- [x] `GET /experiments` и batch detail использовать summary-only SQL без `TradeRow`.
+- [x] Analysis читать только `r_multiple`/`net_r_multiple`, без ORM-гидратации всех остальных полей.
+- [x] Не перечитывать полный эксперимент сразу после сохранения, если in-memory результат достаточен.
+- [x] Добавить pagination для experiments и runs; ограничить размер страницы.
 - [ ] При чтении нескольких runs устранить N+1 через осознанный eager loading только в нужных проекциях.
 
 **Тесты:**
@@ -242,10 +244,10 @@ Backtest не использует будущую информацию для и
 
 **Проблема:** `api/main.py:242-245` оставляет частичный batch при ошибке.
 
-- [ ] Выполнить все preflight-проверки до `save_batch`.
-- [ ] Сохранять batch и его experiments в одной transaction/unit of work.
-- [ ] Либо ввести явный `failed` статус с сохранённой ошибкой — только если будет выбрана такая модель; по умолчанию rollback всей группы.
-- [ ] Не оставлять успешный префикс при повторном запуске после rollback.
+- [x] Выполнить все preflight-проверки до `save_batch`.
+- [x] Сохранять batch и его experiments в одной transaction/unit of work.
+- [x] Либо ввести явный `failed` статус с сохранённой ошибкой — только если будет выбрана такая модель; по умолчанию rollback всей группы.
+- [x] Не оставлять успешный префикс при повторном запуске после rollback.
 
 **Тесты:**
 
@@ -256,8 +258,8 @@ Backtest не использует будущую информацию для и
 
 ### 4.3. Ограничение памяти записи и анализа
 
-- [ ] Записывать raw trades bounded chunks/bulk insert вместо одного гигантского ORM graph.
-- [ ] Ввести work budget `n_resamples * sample_size` для bootstrap.
+- [x] Записывать raw trades bounded chunks/bulk insert вместо одного гигантского ORM graph.
+- [x] Ввести work budget `n_resamples * sample_size` для bootstrap.
 - [ ] Block bootstrap вычислять через суммы блоков без полного resampled array на каждой итерации.
 - [ ] Автоматический analysis в UI не запускать для заведомо тяжёлых выборок без подтверждения пользователя.
 
@@ -271,10 +273,10 @@ Backtest не использует будущую информацию для и
 
 ### 5.1. Indicator warm-up для OOS/walk-forward
 
-- [ ] Загружать достаточный pre-test history для MA/Breakout.
-- [ ] Во время warm-up обновлять только состояние стратегии; сигналы и позиции warm-up не попадают в scored result.
-- [ ] На `test_start` начинать с явного flat state, если иное не выбрано отдельной моделью.
-- [ ] Сохранять границы warm-up и scored range в результате.
+- [x] Загружать достаточный pre-test history для MA/Breakout.
+- [x] Во время warm-up обновлять только состояние стратегии; сигналы и позиции warm-up не попадают в scored result.
+- [x] На `test_start` начинать с явного flat state, если иное не выбрано отдельной моделью.
+- [x] Сохранять границы warm-up и scored range в результате.
 
 **Тесты:** сигнал на первой test-свече использует предшествующую историю, но warm-up trades/PnL отсутствуют в метриках.
 
@@ -282,10 +284,10 @@ Backtest не использует будущую информацию для и
 
 **Проблема:** `api/main.py:347` склеивает независимые runs.
 
-- [ ] Historical single sequence сохранить без изменений.
-- [ ] Для Monte Carlo ресэмплировать блоки независимо внутри каждого run.
-- [ ] Объединять run means с весами фактических длин runs; не создавать блоки через границу.
-- [ ] Задокументировать pooled estimator и увеличить версию алгоритма.
+- [x] Historical single sequence сохранить без изменений.
+- [x] Для Monte Carlo ресэмплировать блоки независимо внутри каждого run.
+- [x] Объединять run means с весами фактических длин runs; не создавать блоки через границу.
+- [x] Задокументировать pooled estimator и увеличить версию алгоритма.
 
 **Тесты:**
 
@@ -296,11 +298,11 @@ Backtest не использует будущую информацию для и
 
 ### 5.3. Провенанс OOS и исходного кода
 
-- [ ] Не возвращать удалённые temporary CSV paths как executable spec.
-- [ ] Возвращать original base spec, requested/actual ranges, original/slice data hashes и warm-up metadata.
-- [ ] Читать CSV один раз: парсить и хэшировать один и тот же byte snapshot.
-- [ ] `code_version` дополнить dirty flag и content hash исходников.
-- [ ] Экспортировать Python/NumPy/Pydantic и другие значимые dependency versions.
+- [x] Не возвращать удалённые temporary CSV paths как executable spec.
+- [x] Возвращать original base spec, requested/actual ranges, original/slice data hashes и warm-up metadata.
+- [x] Читать CSV один раз: парсить и хэшировать один и тот же byte snapshot.
+- [x] `code_version` дополнить dirty flag и content hash исходников.
+- [x] Экспортировать Python/NumPy/Pydantic и другие значимые dependency versions.
 - [ ] Добавить run-level metrics/derived seeds и параметры analysis в export; raw trades выгружать отдельным опциональным artifact.
 - [ ] Расширить export для OOS/robustness либо явно переименовать текущий отчёт, не обещая полный research report.
 
@@ -322,32 +324,32 @@ OOS и robustness имеют корректную статистическую �
 
 ### 6.1. Ошибки и устаревшие результаты
 
-- [ ] `ExperimentDetail` показывает ошибки results/equity вместо `[]`.
-- [ ] Скрывать analysis только при ожидаемом `AnalysisUnavailableError`; сетевые/500 ошибки показывать явно.
-- [ ] Не подменять failed equity fallback-капиталом; run 0 и aggregate final capital подписывать раздельно.
-- [ ] `ExpectancyComparison` очищать/помечать stale результат при изменении controls и при новом запросе.
-- [ ] Добавить loading/error для списка counterparts.
-- [ ] OOS: missing-base error, disabled button во время запроса и защита от повторного запуска.
-- [ ] Robustness: snapshot base ID/name у результата и игнорирование stale responses.
-- [ ] Очищать старые ошибки при повторной успешной загрузке Batches.
+- [x] `ExperimentDetail` показывает ошибки results/equity вместо `[]`.
+- [x] Скрывать analysis только при ожидаемом `AnalysisUnavailableError`; сетевые/500 ошибки показывать явно.
+- [x] Не подменять failed equity fallback-капиталом; run 0 и aggregate final capital подписывать раздельно.
+- [x] `ExpectancyComparison` очищать/помечать stale результат при изменении controls и при новом запросе.
+- [x] Добавить loading/error для списка counterparts.
+- [x] OOS: missing-base error, disabled button во время запроса и защита от повторного запуска.
+- [x] Robustness: snapshot base ID/name у результата и игнорирование stale responses.
+- [x] Очищать старые ошибки при повторной успешной загрузке Batches.
 
 **Тесты:** rejected promises для каждого обязательного запроса, deferred response A после выбора B, double-click, failure→success, failed request не меняет отображаемые метрики.
 
 ### 6.2. Типы API
 
-- [ ] Зеркалить backend discriminated union для MA, Buy&Hold, Random Entry и Breakout в `web/src/types.ts`.
+- [x] Зеркалить backend discriminated union для MA, Buy&Hold, Random Entry и Breakout в `web/src/types.ts`.
 - [ ] Типизировать `data.source`, historical `runs=1`, nullable metrics и error payloads.
 - [ ] Убрать неполные fixtures, приводимые к `never`, и добавить contract fixtures для всех стратегий.
 
 ### 6.3. Accessibility и адаптивность
 
-- [ ] Выбор experiment/batch делать button/link либо добавить keyboard Enter/Space и focus.
-- [ ] Добавить accessible names и табличную альтернативу для equity/histogram.
-- [ ] Настроить theme-aware цвета Chart.js с достаточным contrast и обновление при смене темы.
-- [ ] Добавить `role=alert`/`role=status` для асинхронных сообщений и selected state для главной навигации.
-- [ ] Добавить responsive overflow для таблиц, перенос segmented control и одноколоночные definition lists на узких экранах.
-- [ ] Согласовать HTML min/max с backend: durations > 0, `0 < confidence < 1`.
-- [ ] Показывать `null` как `—`; empty sensitivity grid/result получает явное состояние.
+- [x] Выбор experiment/batch делать button/link либо добавить keyboard Enter/Space и focus.
+- [x] Добавить accessible names и табличную альтернативу для equity/histogram.
+- [x] Настроить theme-aware цвета Chart.js с достаточным contrast и обновление при смене темы.
+- [x] Добавить `role=alert`/`role=status` для асинхронных сообщений и selected state для главной навигации.
+- [x] Добавить responsive overflow для таблиц, перенос segmented control и одноколоночные definition lists на узких экранах.
+- [x] Согласовать HTML min/max с backend: durations > 0, `0 < confidence < 1`.
+- [x] Показывать `null` как `—`; empty sensitivity grid/result получает явное состояние.
 
 **Тесты:** keyboard selection, accessible roles/names, theme update, EN/RU на 320px, null/empty rendering, contract tests для всех strategy variants.
 
@@ -361,13 +363,13 @@ UI не показывает ложные данные после ошибок, 
 
 ### Работы
 
-- [ ] Публиковать PostgreSQL только на loopback: `127.0.0.1:${VECTORX_POSTGRES_PORT}:5432`.
-- [ ] API по умолчанию запускать на `127.0.0.1`; внешний bind считать отдельной осознанной конфигурацией.
-- [ ] Ограничить API CSV paths разрешённым `VECTORX_DATA_ROOT` (по умолчанию `configs/experiments/data`).
-- [ ] Проверять `Path.resolve()` и принадлежность к root, включая symlink/`..` обходы.
-- [ ] Не возвращать содержимое произвольных файлов или внутренние traceback в HTTP errors.
-- [ ] Сохранить generic `DataSource` для библиотеки; path sandbox применять на API-границе.
-- [ ] Задокументировать: auth отсутствует, потому что платформа рассчитана только на локальный запуск; внешний exposure требует отдельного security-проекта.
+- [x] Публиковать PostgreSQL только на loopback: `127.0.0.1:${VECTORX_POSTGRES_PORT}:5432`.
+- [x] API по умолчанию запускать на `127.0.0.1`; внешний bind считать отдельной осознанной конфигурацией.
+- [x] Ограничить API CSV paths разрешённым `VECTORX_DATA_ROOT` (по умолчанию `configs/experiments/data`).
+- [x] Проверять `Path.resolve()` и принадлежность к root, включая symlink/`..` обходы.
+- [x] Не возвращать содержимое произвольных файлов или внутренние traceback в HTTP errors.
+- [x] Сохранить generic `DataSource` для библиотеки; path sandbox применять на API-границе.
+- [x] Задокументировать: auth отсутствует, потому что платформа рассчитана только на локальный запуск; внешний exposure требует отдельного security-проекта.
 
 ### Тесты
 
@@ -396,23 +398,23 @@ npm run build
 
 Дополнительно:
 
-- [ ] `alembic upgrade head` и `downgrade base` на чистой БД.
-- [ ] Миграция старого snapshot с experiments/runs/trades без потери читаемости.
+- [x] `alembic upgrade head` и `downgrade base` на чистой БД.
+- [x] Миграция старого snapshot с experiments/runs/trades без потери читаемости.
 - [ ] Query-count и память не регрессируют относительно Фазы 0.
-- [ ] Астрономический sweep/walk-forward отклоняется до тяжёлой работы.
-- [ ] Next-open fixture подтверждает отсутствие same-close execution.
-- [ ] Gross/net fixture подтверждает корректность статистики после издержек.
-- [ ] Batch failure оставляет БД неизменной.
-- [ ] Summary API не читает raw trades.
-- [ ] Empty historical run проходит полный pipeline.
-- [ ] Multi-run block bootstrap не создаёт cross-run blocks.
-- [ ] OOS naive datetime и non-finite inputs получают клиентскую ошибку, не 500.
-- [ ] Dirty tree и dependency versions отражены в provenance.
-- [ ] Реальные BTC/ETH/SOL demo-эксперименты повторно запущены под новой `experiment_version`.
+- [x] Астрономический sweep/walk-forward отклоняется до тяжёлой работы.
+- [x] Next-open fixture подтверждает отсутствие same-close execution.
+- [x] Gross/net fixture подтверждает корректность статистики после издержек.
+- [x] Batch failure оставляет БД неизменной.
+- [x] Summary API не читает raw trades.
+- [x] Empty historical run проходит полный pipeline.
+- [x] Multi-run block bootstrap не создаёт cross-run blocks.
+- [x] OOS naive datetime и non-finite inputs получают клиентскую ошибку, не 500.
+- [x] Dirty tree и dependency versions отражены в provenance.
+- [x] Реальные BTC/ETH/SOL demo-эксперименты повторно запущены под новой `experiment_version`.
 - [ ] Старые эксперименты открываются с явной пометкой старой версии алгоритма.
-- [ ] Robustness/OOS проверены через реальные HTTP-запросы и вручную в Dashboard.
-- [ ] Keyboard-only сценарий и 320px EN/RU layouts проверены вручную.
-- [ ] `git diff --check` чист, сгенерированные тестовые файлы не попадают в коммит.
+- [x] Robustness/OOS проверены через реальные HTTP-запросы и вручную в Dashboard.
+- [x] Keyboard-only сценарий и 320px EN/RU layouts проверены вручную.
+- [x] `git diff --check` чист, сгенерированные тестовые файлы не попадают в коммит.
 
 ## 4. Порядок поставки и версии
 

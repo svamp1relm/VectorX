@@ -11,6 +11,12 @@ export interface ExperimentSummary {
   mean_total_return: number
   median_total_return: number
   stdev_total_return: number
+  mean_cagr: number | null
+  median_cagr: number | null
+  stdev_cagr: number | null
+  mean_monthly_return_equivalent: number | null
+  median_monthly_return_equivalent: number | null
+  stdev_monthly_return_equivalent: number | null
   p_negative: number
   p_ruined: number
   total_return_histogram: HistogramBins
@@ -82,6 +88,7 @@ export interface MonteCarloExperimentSpec {
   name: string
   seed: number
   runs: number
+  horizon_months: number | null
   model: ExperimentModelSpec
   portfolio: ExperimentPortfolioSpec
   storage: { store_trades: boolean }
@@ -154,6 +161,8 @@ export interface ExperimentSummaryItem {
   mean_total_return: number
   median_total_return: number
   stdev_total_return: number
+  mean_cagr: number | null
+  mean_monthly_return_equivalent: number | null
   p_negative: number
   p_ruined: number
 }
@@ -185,6 +194,11 @@ export interface Metrics {
   expectancy_theoretical: number | null
   expectancy_sample: number | null
   total_return: number
+  period_start: string | null
+  period_end: string | null
+  period_years: number | null
+  cagr: number | null
+  monthly_return_equivalent: number | null
   avg_trade: number | null
   variance: number | null
   stdev: number | null

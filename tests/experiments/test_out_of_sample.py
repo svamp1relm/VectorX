@@ -70,6 +70,10 @@ def test_detects_a_known_trend_reversal_between_train_and_test(tmp_path):
     assert result.test.run_results[0].metrics.trades == 1
     assert result.train.run_results[0].metrics.expectancy_sample > 0.0
     assert result.test.run_results[0].metrics.expectancy_sample < 0.0
+    assert result.train.run_results[0].metrics.period_start == spec.train_start
+    assert result.test.run_results[0].metrics.period_start == spec.test_start
+    assert result.train.run_results[0].metrics.period_end == spec.train_end
+    assert result.test.run_results[0].metrics.period_end == spec.test_end
     assert result.comparison.risk_compatibility.compatible is True
     assert result.comparison.delta_train_test is not None
     assert result.comparison.delta_train_test > 0.0

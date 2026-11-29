@@ -1,0 +1,135 @@
+{
+  "format_version": "1.0.0",
+  "decimal_context_precision": 40,
+  "default_money_tolerance": "0.00000001",
+  "default_ratio_tolerance": "0.000000000001",
+  "synthetic_inputs": true,
+  "cases": [
+    {
+      "case_id": "CORE-REAL-OK",
+      "method_id": "MTH-CORE-001",
+      "kind": "normal",
+      "inputs": {"net_money_result": "10000", "invested_capital": "100000", "inflation_rate": "0.05"},
+      "expected": {"status": "ok", "values": {"nominal_return": "0.1", "real_return": "0.047619047619047619047619047619047619048"}}
+    },
+    {
+      "case_id": "CORE-REAL-ZERO",
+      "method_id": "MTH-CORE-001",
+      "kind": "boundary",
+      "inputs": {"net_money_result": "0", "invested_capital": "100000", "inflation_rate": "0.05"},
+      "expected": {"status": "ok", "values": {"nominal_return": "0", "real_return": "-0.0476190476190476190476190476190476190476"}}
+    },
+    {
+      "case_id": "CORE-REAL-UNKNOWN",
+      "method_id": "MTH-CORE-001",
+      "kind": "unavailable",
+      "inputs": {"net_money_result": "10000", "invested_capital": "100000", "inflation_rate": null},
+      "expected": {"status": "unavailable", "reason": "INFLATION_UNKNOWN", "values": {"nominal_return": "0.1", "real_return": null}}
+    },
+    {
+      "case_id": "DEP-SIMPLE-OK",
+      "method_id": "MTH-DEP-001",
+      "kind": "normal",
+      "inputs": {"principal": "100000", "annual_rate": "0.12", "actual_days": 365, "year_basis": 365, "fee_amount": "0", "tax_amount": "7800"},
+      "expected": {"status": "ok", "values": {"gross_interest": "12000", "gross_ending": "112000", "net_result": "4200", "net_ending": "104200", "net_return": "0.042"}}
+    },
+    {
+      "case_id": "DEP-ZERO",
+      "method_id": "MTH-DEP-001",
+      "kind": "boundary",
+      "inputs": {"principal": "100000", "annual_rate": "0", "actual_days": 180, "year_basis": 365, "fee_amount": "0", "tax_amount": "0"},
+      "expected": {"status": "ok", "values": {"gross_interest": "0", "gross_ending": "100000", "net_result": "0", "net_ending": "100000", "net_return": "0"}}
+    },
+    {
+      "case_id": "DEP-TAX-UNKNOWN",
+      "method_id": "MTH-DEP-001",
+      "kind": "unavailable",
+      "inputs": {"principal": "100000", "annual_rate": "0.12", "actual_days": 365, "year_basis": 365, "fee_amount": "0", "tax_amount": null},
+      "expected": {"status": "unavailable", "reason": "TAX_UNKNOWN", "values": {"gross_interest": "12000", "gross_ending": "112000", "net_result": null, "net_ending": null, "net_return": null}}
+    },
+    {
+      "case_id": "DEP-CAP-OK",
+      "method_id": "MTH-DEP-002",
+      "kind": "normal",
+      "inputs": {"principal": "100000", "annual_rate": "0.12", "periods": 12, "period_days": 30, "year_basis": 360, "fees": "0"},
+      "expected": {"status": "ok", "values": {"ending_balance": "112682.503013196972066120100000", "gross_interest": "12682.503013196972066120100000"}}
+    },
+    {
+      "case_id": "DEP-EARLY-MISSING",
+      "method_id": "MTH-DEP-003",
+      "kind": "error",
+      "inputs": {"principal": "100000", "early_redemption_amount": null},
+      "expected": {"status": "error", "reason": "FIELD_REQUIRED", "field": "early_redemption_amount", "values": {}}
+    },
+    {
+      "case_id": "OFZ-HOLD-OK",
+      "method_id": "MTH-OFZ-001",
+      "kind": "normal",
+      "inputs": {"quantity": "10", "face_value": "1000", "clean_price_fraction": "0.95", "accrued_per_unit": "10", "purchase_fee": "30", "coupon_dates": ["2026-07-01", "2027-01-01"], "coupon_per_unit": "50", "redemption_amount": "10000", "purchase_date": "2026-01-01", "tax_amount": "65", "inflation_rate": "0.05"},
+      "expected": {"status": "ok", "values": {"initial_outflow": "9630", "future_inflows": "11000", "gross_result": "1400", "net_result": "1305", "net_return": "0.1355140186915887850467289719626168224299", "real_return": "0.081441922563417890520694259012016021362", "ytm": "0.1460618904336805148205380885958885349826"}, "ratio_tolerance": "0.000000000000000000000000000001"}
+    },
+    {
+      "case_id": "OFZ-ZERO",
+      "method_id": "MTH-OFZ-001",
+      "kind": "boundary",
+      "inputs": {"quantity": "1", "face_value": "1000", "clean_price_fraction": "1", "accrued_per_unit": "0", "purchase_fee": "0", "coupon_dates": [], "coupon_per_unit": "0", "redemption_amount": "1000", "purchase_date": "2026-01-01", "redemption_date": "2027-01-01", "tax_amount": "0", "inflation_rate": "0"},
+      "expected": {"status": "ok", "values": {"initial_outflow": "1000", "future_inflows": "1000", "gross_result": "0", "net_result": "0", "net_return": "0", "real_return": "0", "ytm": "0"}, "ratio_tolerance": "0.000000000000000000000000000001"}
+    },
+    {
+      "case_id": "OFZ-ACCRUED-MISSING",
+      "method_id": "MTH-OFZ-001",
+      "kind": "error",
+      "inputs": {"quantity": "1", "face_value": "1000", "clean_price_fraction": "1", "accrued_per_unit": null},
+      "expected": {"status": "error", "reason": "FIELD_REQUIRED", "field": "accrued_per_unit", "values": {}}
+    },
+    {
+      "case_id": "OFZ-EARLY-MISSING",
+      "method_id": "MTH-OFZ-002",
+      "kind": "error",
+      "inputs": {"quantity": "1", "scenario_clean_price_fraction": null, "scenario_accrued_per_unit": "10"},
+      "expected": {"status": "error", "reason": "FIELD_REQUIRED", "field": "scenario_clean_price_fraction", "values": {}}
+    },
+    {
+      "case_id": "METAL-OK",
+      "method_id": "MTH-MET-001",
+      "kind": "normal",
+      "inputs": {"quantity": "2", "buy_ask": "5000", "sell_bid": "5500", "buy_fee": "50", "sell_fee": "50", "tax_amount": "100"},
+      "expected": {"status": "ok", "values": {"buy_notional": "10000", "sell_notional": "11000", "gross_price_result": "1000", "invested_capital": "10050", "net_result": "800", "net_return": "0.07960199004975124378109452736318407960199"}}
+    },
+    {
+      "case_id": "METAL-ZERO",
+      "method_id": "MTH-MET-001",
+      "kind": "boundary",
+      "inputs": {"quantity": "2", "buy_ask": "5000", "sell_bid": "5000", "buy_fee": "0", "sell_fee": "0", "tax_amount": "0"},
+      "expected": {"status": "ok", "values": {"buy_notional": "10000", "sell_notional": "10000", "gross_price_result": "0", "invested_capital": "10000", "net_result": "0", "net_return": "0"}}
+    },
+    {
+      "case_id": "METAL-TAX-UNKNOWN",
+      "method_id": "MTH-MET-001",
+      "kind": "unavailable",
+      "inputs": {"quantity": "2", "buy_ask": "5000", "sell_bid": "5500", "buy_fee": "50", "sell_fee": "50", "tax_amount": null},
+      "expected": {"status": "unavailable", "reason": "TAX_UNKNOWN", "values": {"buy_notional": "10000", "sell_notional": "11000", "gross_price_result": "1000", "invested_capital": "10050", "net_result": null, "net_return": null}}
+    },
+    {
+      "case_id": "RESEARCH-NET-OK",
+      "method_id": "MTH-RES-001",
+      "kind": "normal",
+      "inputs": {"gross_r": ["1", "-0.5", "2"], "commission_r": ["0.1", "0.1", "0.1"], "slippage_r": ["0.05", "0.05", "0.05"]},
+      "expected": {"status": "ok", "values": {"net_r": ["0.85", "-0.65", "1.85"], "gross_mean": "0.8333333333333333333333333333333333333333", "net_mean": "0.6833333333333333333333333333333333333333"}}
+    },
+    {
+      "case_id": "RESEARCH-EMPTY",
+      "method_id": "MTH-RES-001",
+      "kind": "boundary",
+      "inputs": {"gross_r": [], "commission_r": [], "slippage_r": []},
+      "expected": {"status": "ok", "values": {"net_r": [], "trades": 0, "total_return": "0", "gross_mean": null, "net_mean": null}}
+    },
+    {
+      "case_id": "RESEARCH-COST-MISSING",
+      "method_id": "MTH-RES-001",
+      "kind": "error",
+      "inputs": {"gross_r": ["1"], "commission_r": [null], "slippage_r": ["0.05"]},
+      "expected": {"status": "error", "reason": "COST_BASIS_REQUIRED", "field": "commission_r", "values": {}}
+    }
+  ]
+}

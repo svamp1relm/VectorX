@@ -14,16 +14,18 @@ async function firstHistoricalExperimentId(request: APIRequestContext): Promise<
   return historical!.id
 }
 
-test('opens an experiment from the real PostgreSQL-backed list', async ({ page, request }) => {
+test('opens an experiment from the real PostgreSQL-backed list with the keyboard', async ({ page, request }) => {
   const id = await firstHistoricalExperimentId(request)
   await page.goto('/')
-  await page.getByTestId(`experiment-row-${id}`).click()
+  const openResult = page.getByTestId(`experiment-row-${id}`)
+  await openResult.focus()
+  await openResult.press('Enter')
 
-  await expect(page.getByRole('heading', { name: 'Parameters' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What was tested' })).toBeVisible()
   await expect(page.getByTestId('total-trades-value')).toBeVisible()
 })
 
-test('shows a valid historical run with zero trades', async ({ page, request }) => {
+test('shows and explains a valid historical run with zero trades', async ({ page, request }) => {
   const response = await request.post(`${apiBase}/experiments`, {
     data: {
       type: 'historical_backtest',
@@ -50,29 +52,39 @@ test('shows a valid historical run with zero trades', async ({ page, request }) 
   await page.goto('/')
   await page.getByTestId(`experiment-row-${created.id}`).click()
   await expect(page.getByTestId('total-trades-value')).toHaveText('0')
-  await expect(page.getByText('Run 0 final capital')).toBeVisible()
+  await expect(page.getByTestId('primary-return-value')).toHaveText('0%')
+  await expect(page.getByTestId('total-return-value')).toHaveText('0%')
+  await expect(page.getByTestId('monthly-return-value')).toHaveText('0%')
+  await expect(
+    page.getByTestId('total-return-value').locator('..').locator('.metric-card__help'),
+  ).toContainText('Period (years)')
+  await expect(page.getByTestId('no-trades-note')).toContainText('trade-derived metrics are unavailable')
 })
 
-test('runs parameter sensitivity through the real robustness API', async ({ page, request }) => {
+test('runs parameter sensitivity from the selected experiment context', async ({ page, request }) => {
   const id = await firstHistoricalExperimentId(request)
   await page.goto('/')
-  await page.getByRole('button', { name: 'Robustness', exact: true }).click()
-  await page.getByTestId('robustness-base-id').fill(String(id))
+  await page.getByTestId(`experiment-row-${id}`).click()
+  await page.getByTestId('open-robustness').click()
+  await expect(page.getByTestId('robustness-base-id')).toHaveCount(0)
   await page.getByTestId('sensitivity-grid').fill('{"strategy.fast_period":[8,10]}')
   await page.getByTestId('sensitivity-run').click()
 
   await expect(page.getByTestId('sensitivity-row')).toHaveCount(2, { timeout: 60_000 })
 })
 
-test('runs OOS and renders a train/test delta', async ({ page, request }) => {
+test('runs OOS from the selected experiment and renders a train/test delta', async ({ page, request }) => {
   const id = await firstHistoricalExperimentId(request)
   await page.goto('/')
-  await page.getByRole('button', { name: 'Out-of-Sample', exact: true }).click()
-  await page.getByTestId('oos-base-id').fill(String(id))
-  await page.getByTestId('oos-train-start').fill('2024-09-27T00:00:00+00:00')
-  await page.getByTestId('oos-train-end').fill('2025-09-26T23:00:00+00:00')
-  await page.getByTestId('oos-test-start').fill('2025-09-27T00:00:00+00:00')
-  await page.getByTestId('oos-test-end').fill('2026-09-27T19:00:00+00:00')
+  await page.getByTestId(`experiment-row-${id}`).click()
+  await page.getByTestId('open-oos').click()
+  await expect(page.getByTestId('oos-base-id')).toHaveCount(0)
+  await expect(page.getByTestId('oos-train-start')).toHaveAttribute('type', 'datetime-local')
+  await expect(page.getByText('Pick a date and time from the calendar or type them manually')).toBeVisible()
+  await page.getByTestId('oos-train-start').fill('2024-09-27T00:00')
+  await page.getByTestId('oos-train-end').fill('2025-09-26T23:00')
+  await page.getByTestId('oos-test-start').fill('2025-09-27T00:00')
+  await page.getByTestId('oos-test-end').fill('2026-09-27T19:00')
   await page.getByTestId('oos-run-button').click()
 
   await expect(page.getByTestId('oos-delta')).toBeVisible({ timeout: 60_000 })
@@ -88,15 +100,16 @@ test('does not present failed result loading as zero trades', async ({ page, req
   await expect(page.getByTestId('total-trades-value')).toHaveText('—')
 })
 
-test('supports keyboard navigation, Russian locale, and dark theme', async ({ page }) => {
+test('opens the guide and supports Russian locale and dark theme', async ({ page }) => {
   await page.goto('/')
-  const robustness = page.getByRole('button', { name: 'Robustness', exact: true })
-  await robustness.focus()
-  await robustness.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Robustness', exact: true })).toBeVisible()
+  const guide = page.getByRole('button', { name: 'Guide to VectorX', exact: true })
+  await guide.focus()
+  await guide.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Guide to VectorX', exact: true })).toBeVisible()
+  await expect(page.getByText('Research, not live trading', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'RU', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Устойчивость', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Руководство по VectorX', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Тёмная', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })

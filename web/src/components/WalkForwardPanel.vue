@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { getExperiment, runWalkForward } from '../api'
+import { dateTimeLocalToUtc } from '../format'
 import { usePreferences } from '../preferences'
 import type { ExpectancyEstimateLite, WalkForwardResult } from '../types'
 import { useAsyncAnalysis } from './useAsyncAnalysis'
@@ -40,8 +41,8 @@ async function run() {
     }
     return runWalkForward({
       base: detail.spec,
-      start: start.value,
-      end: end.value,
+      start: dateTimeLocalToUtc(start.value),
+      end: dateTimeLocalToUtc(end.value),
       train_window_days: trainDays.value,
       test_window_days: testDays.value,
       step_days: stepDays.value,
@@ -53,10 +54,12 @@ async function run() {
 
 <template>
   <section>
-    <h3>{{ t('robustness.walkForwardTitle') }}</h3>
+    <h2>{{ t('robustness.walkForwardTitle') }}</h2>
+    <p class="panel-description">{{ t('robustness.walkForwardDescription') }}</p>
+    <p class="panel-description">{{ t('oos.dateTimeInputHint') }}</p>
     <div class="comparison-controls">
-      <label><span>{{ t('robustness.rangeStart') }}</span><input v-model="start" type="text" placeholder="2024-01-01T00:00:00+00:00" data-testid="walk-forward-start" /></label>
-      <label><span>{{ t('robustness.rangeEnd') }}</span><input v-model="end" type="text" placeholder="2026-01-01T00:00:00+00:00" data-testid="walk-forward-end" /></label>
+      <label><span>{{ t('robustness.rangeStart') }}</span><input v-model="start" type="datetime-local" step="60" autocomplete="off" data-testid="walk-forward-start" /></label>
+      <label><span>{{ t('robustness.rangeEnd') }}</span><input v-model="end" type="datetime-local" step="60" autocomplete="off" data-testid="walk-forward-end" /></label>
       <label><span>{{ t('robustness.trainDays') }}</span><input v-model.number="trainDays" type="number" min="0.000001" data-testid="walk-forward-train-days" /></label>
       <label><span>{{ t('robustness.testDays') }}</span><input v-model.number="testDays" type="number" min="0.000001" data-testid="walk-forward-test-days" /></label>
       <label><span>{{ t('robustness.stepDays') }}</span><input v-model.number="stepDays" type="number" min="0.000001" data-testid="walk-forward-step-days" /></label>

@@ -150,16 +150,18 @@ cat <<EOF
   - Monte Carlo baseline (baseline_expectancy, id=$mc_id)
   - Historical с raw trades: BTC / ETH / SOL 1h (btc_1h_ma_crossover id=$hist_id и др.)
   - Historical без raw trades (ma_crossover_btc_1h_demo) — для контраста в Statistical Analysis
-  - Batch: 3x3 sweep fast/slow period на BTC (id=$batch_id, вкладка Batches)
+  - Batch: 3x3 sweep fast/slow period на BTC (id=$batch_id, раздел «Сравнение вариантов»)
   - Comparison Monte Carlo vs Historical уже посчитан (откройте id=$mc_id или id=$hist_id →
     "Сравнение математического ожидания")
 
-Для вкладки Out-of-Sample в UI (форма, результат не персистится — заполните вручную):
-  base experiment id: $hist_id
-  train_start:        $train_start
-  train_end:           $train_end
-  test_start:          $test_start
-  test_end:            $test_end
+Для OOS в UI откройте исследование btc_1h_ma_crossover (id=$hist_id) и нажмите
+«Проверить на новом периоде». ID уже будет выбран. Даты и время можно выбрать в календаре
+или ввести вручную в часовом поясе устройства (в API они будут преобразованы в UTC):
+  train_start:        ${train_start:0:16}
+  train_end:           ${train_end:0:16}
+  test_start:          ${test_start:0:16}
+  test_end:            ${test_end:0:16}
 
-Откройте web UI (URL см. в выводе scripts/demo-up.sh) и пройдитесь по вкладкам.
+Откройте web UI (URL см. в выводе scripts/demo-up.sh). Назначение разделов и метрик
+объясняется во встроенном справочнике.
 EOF

@@ -70,10 +70,13 @@ async function create() {
 
 <template>
   <div>
-    <h2>{{ t('batches.title') }}</h2>
+    <header class="page-intro page-intro--compact">
+      <h1>{{ t('batches.title') }}</h1>
+      <p class="page-intro__lead">{{ t('batches.description') }}</p>
+    </header>
 
     <section>
-      <h3>{{ t('batches.createTitle') }}</h3>
+      <h2>{{ t('batches.createTitle') }}</h2>
       <div class="comparison-controls">
         <label>
           <span>{{ t('oos.baseExperimentId') }}</span>
@@ -100,7 +103,7 @@ async function create() {
           {{ t('batches.create') }}
         </button>
       </div>
-      <p v-if="createError">{{ createError }}</p>
+      <p v-if="createError" role="alert">{{ createError }}</p>
     </section>
 
     <p v-if="loading" role="status">{{ t('state.loading') }}</p>

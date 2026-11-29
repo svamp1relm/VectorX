@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { exportUrl, getAnalysis, getEquity, getExperiment, getResults } from '../api'
+import { formatDate, formatNumber, formatPercent, formatR } from '../format'
 import type {
   AnalysisResult,
   EquityPoint,
@@ -10,12 +11,17 @@ import type {
 import EquityChart from './EquityChart.vue'
 import ExpectancyComparison from './ExpectancyComparison.vue'
 import HistogramChart from './HistogramChart.vue'
+import InfoNote from './InfoNote.vue'
+import MetricCard from './MetricCard.vue'
 import RunsTable from './RunsTable.vue'
 import { usePreferences } from '../preferences'
 
 const props = defineProps<{ id: number }>()
-defineEmits<{ back: [] }>()
-const { t } = usePreferences()
+const emit = defineEmits<{
+  back: []
+  'open-check': [check: 'oos' | 'robustness', name: string]
+}>()
+const { locale, t } = usePreferences()
 
 const detail = ref<ExperimentDetailType | null>(null)
 const results = ref<RunResult[]>([])
@@ -28,6 +34,7 @@ const equityError = ref<string | null>(null)
 const analysisError = ref<string | null>(null)
 
 const runZeroFinalCapital = computed(() => equity.value.at(-1)?.equity ?? null)
+const runZeroMaxDrawdown = computed(() => results.value[0]?.metrics.max_drawdown ?? null)
 const meanFinalCapital = computed(() => {
   const initialCapital = detail.value?.spec.portfolio.initial_capital
   const meanTotalReturn = detail.value?.summary.mean_total_return
@@ -35,9 +42,28 @@ const meanFinalCapital = computed(() => {
   return initialCapital * (1 + meanTotalReturn)
 })
 const totalTrades = computed(() => results.value.reduce((total, run) => total + run.metrics.trades, 0))
+const hasCagr = computed(() => detail.value?.summary.mean_cagr != null)
+const periodDescription = computed(() => {
+  const metrics = results.value[0]?.metrics
+  if (metrics?.period_start && metrics.period_end) {
+    const dates = `${formatDate(metrics.period_start, locale.value)} – ${formatDate(metrics.period_end, locale.value)}`
+    if (metrics.period_years == null) return dates
+    return `${dates} · ${t('detail.periodYears')}: ${formatNumber(metrics.period_years, locale.value, 2)}`
+  }
+  const spec = detail.value?.spec
+  if (spec?.type === 'monte_carlo' && spec.horizon_months != null) {
+    return `${formatNumber(spec.horizon_months, locale.value, 0)} ${t('detail.months')}`
+  }
+  return undefined
+})
+const hasNoTrades = computed(
+  () =>
+    detail.value?.spec.type === 'historical_backtest' &&
+    resultsError.value === null &&
+    results.value.length > 0 &&
+    totalTrades.value === 0,
+)
 
-// Historical specs have no fixed shape worth hardcoding fields for (Фаза 16b):
-// render `data`/`strategy`/`portfolio` as a flat, generic key-value list instead.
 const historicalParamEntries = computed(() => {
   const spec = detail.value?.spec
   if (!spec || spec.type !== 'historical_backtest') return []
@@ -54,6 +80,10 @@ function parameterLabel(key: string) {
 
 function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason)
+}
+
+function openCheck(check: 'oos' | 'robustness') {
+  if (detail.value) emit('open-check', check, detail.value.name)
 }
 
 async function load(id: number) {
@@ -99,132 +129,225 @@ async function load(id: number) {
   loading.value = false
 }
 
-
 onMounted(() => load(props.id))
 watch(() => props.id, load)
 </script>
 
 <template>
-  <div>
-    <button data-testid="back-button" @click="$emit('back')">&larr; {{ t('actions.back') }}</button>
+  <div class="experiment-detail">
+    <button type="button" class="back-button" data-testid="back-button" @click="emit('back')">
+      &larr; {{ t('actions.backToList') }}
+    </button>
     <p v-if="loading" role="status">{{ t('state.loading') }}</p>
-    <p v-else-if="error" role="alert">{{ error }}</p>
+    <div v-else-if="error" class="error-state" role="alert">
+      <p>{{ error }}</p>
+      <button type="button" @click="load(props.id)">{{ t('actions.retry') }}</button>
+    </div>
     <template v-else-if="detail">
-      <h1>{{ detail.name }}</h1>
+      <header class="detail-heading">
+        <p class="eyebrow">{{ t(`type.${detail.spec.type}`) }}</p>
+        <h1>{{ detail.name }}</h1>
+        <p>{{ t('detail.createdAt') }}: {{ formatDate(detail.created_at, locale) }}</p>
+      </header>
 
-      <div class="export-actions">
-        <a :href="exportUrl(props.id, 'json')" target="_blank" rel="noopener" data-testid="export-json-link">
-          {{ t('detail.exportJson') }}
-        </a>
-        <a
-          :href="exportUrl(props.id, 'markdown')"
-          target="_blank"
-          rel="noopener"
-          data-testid="export-markdown-link"
-        >
-          {{ t('detail.exportMarkdown') }}
-        </a>
-      </div>
+      <nav class="section-nav">
+        <a href="#overview">{{ t('detail.overview') }}</a>
+        <a href="#checks">{{ t('detail.checks') }}</a>
+        <a href="#comparison">{{ t('detail.comparison') }}</a>
+        <a href="#parameters">{{ t('detail.parameters') }}</a>
+        <a href="#export">{{ t('detail.export') }}</a>
+      </nav>
 
-      <section>
-        <h2>{{ t('detail.parameters') }}</h2>
-        <dl v-if="detail.spec.type === 'monte_carlo'">
-          <dt>{{ t('detail.seed') }}</dt>
-          <dd>{{ detail.seed }}</dd>
-          <dt>{{ t('detail.pWin') }}</dt>
-          <dd>{{ detail.spec.model.p_win }}</dd>
-          <dt>{{ t('detail.winR') }}</dt>
-          <dd>{{ detail.spec.model.win_r }}</dd>
-          <dt>{{ t('detail.lossR') }}</dt>
-          <dd>{{ detail.spec.model.loss_r }}</dd>
-          <dt>{{ t('detail.nTrades') }}</dt>
-          <dd>{{ detail.spec.model.n_trades }}</dd>
-          <dt>{{ t('detail.riskUnitFraction') }}</dt>
-          <dd>{{ detail.spec.model.risk_unit_fraction }}</dd>
-          <dt>{{ t('detail.initialCapital') }}</dt>
-          <dd>{{ detail.spec.portfolio.initial_capital }}</dd>
-          <dt>{{ t('detail.riskPerTrade') }}</dt>
-          <dd>{{ detail.spec.portfolio.risk_per_trade }}</dd>
-          <dt>{{ t('detail.commission') }}</dt>
-          <dd>{{ detail.spec.portfolio.commission }}</dd>
-          <dt>{{ t('detail.slippage') }}</dt>
-          <dd>{{ detail.spec.portfolio.slippage }}</dd>
-        </dl>
-        <dl v-else>
-          <dt>{{ t('detail.type') }}</dt>
-          <dd>{{ t(`type.${detail.spec.type}`) }}</dd>
-          <template v-for="[key, value] in historicalParamEntries" :key="key">
-            <dt>{{ parameterLabel(key) }}</dt>
-            <dd>{{ value }}</dd>
+      <section id="overview" class="overview-section">
+        <h2>{{ t('detail.whatTested') }}</h2>
+        <InfoNote
+          :title="t(`type.${detail.spec.type}`)"
+          :text="t(`detail.${detail.spec.type === 'historical_backtest' ? 'historicalDescription' : 'monteCarloDescription'}`)"
+        />
+        <dl class="context-list">
+          <template v-if="detail.spec.type === 'historical_backtest'">
+            <dt>{{ t('param.data.symbol') }}</dt>
+            <dd>{{ detail.spec.data.symbol }}</dd>
+            <dt>{{ t('param.data.timeframe') }}</dt>
+            <dd>{{ detail.spec.data.timeframe }}</dd>
+            <dt>{{ t('param.strategy.type') }}</dt>
+            <dd>{{ detail.spec.strategy.type }}</dd>
           </template>
-        </dl>
-      </section>
-
-      <ExpectancyComparison :detail="detail" />
-
-      <section>
-        <h2>{{ t('detail.summary') }}</h2>
-        <dl>
-          <dt>{{ t('detail.runs') }}</dt>
-          <dd>{{ detail.summary.runs }}</dd>
-          <dt>{{ t('detail.runZeroFinalCapital') }}</dt>
-          <dd>{{ runZeroFinalCapital ?? '—' }}</dd>
-          <dt>{{ t('detail.meanFinalCapital') }}</dt>
-          <dd>{{ meanFinalCapital ?? '—' }}</dd>
-          <dt>{{ t('detail.totalTrades') }}</dt>
-          <dd data-testid="total-trades-value">{{ resultsError ? '—' : totalTrades }}</dd>
-          <dt>{{ t('detail.meanReturn') }}</dt>
-          <dd>{{ detail.summary.mean_total_return }}</dd>
-          <dt>{{ t('detail.medianReturn') }}</dt>
-          <dd>{{ detail.summary.median_total_return }}</dd>
-          <dt>{{ t('detail.stdevReturn') }}</dt>
-          <dd>{{ detail.summary.stdev_total_return }}</dd>
-          <dt>{{ t('detail.negativeProbability') }}</dt>
-          <dd>{{ detail.summary.p_negative }}</dd>
-          <dt>{{ t('detail.ruinedProbability') }}</dt>
-          <dd>{{ detail.summary.p_ruined }}</dd>
-        </dl>
-      </section>
-
-      <section v-if="analysis" data-testid="analysis-section">
-        <h2>{{ t('detail.analysis') }}</h2>
-        <dl>
-          <dt>{{ t('detail.expectancyCi') }}</dt>
-          <dd>
-            {{ analysis.confidence_interval.point_estimate }}
-            ({{ analysis.confidence_interval.lower }} &ndash; {{ analysis.confidence_interval.upper }})
-          </dd>
-          <dt>{{ t('detail.significantVsZero') }}</dt>
-          <dd>{{ analysis.significance_vs_zero.significant }}</dd>
-          <dt>{{ t('detail.sharpeGross') }}</dt>
-          <dd>{{ analysis.risk_adjusted.sharpe ?? '—' }}</dd>
-          <dt>{{ t('detail.sortinoGross') }}</dt>
-          <dd>{{ analysis.risk_adjusted.sortino ?? '—' }}</dd>
-          <dt>{{ t('detail.calmar') }}</dt>
-          <dd>{{ analysis.risk_adjusted.calmar ?? '—' }}</dd>
-          <template v-if="analysis.risk_adjusted_net">
-            <dt>{{ t('detail.sharpeNet') }}</dt>
-            <dd>{{ analysis.risk_adjusted_net.sharpe ?? '—' }}</dd>
-            <dt>{{ t('detail.sortinoNet') }}</dt>
-            <dd>{{ analysis.risk_adjusted_net.sortino ?? '—' }}</dd>
-          </template>
-          <template v-if="analysis.confidence_interval_net">
-            <dt>{{ t('detail.expectancyCiNet') }}</dt>
+          <template v-else>
+            <dt>{{ t('detail.pWin') }}</dt>
+            <dd>{{ formatPercent(detail.spec.model.p_win, locale) }}</dd>
+            <dt>{{ t('detail.winR') }} / {{ t('detail.lossR') }}</dt>
             <dd>
-              {{ analysis.confidence_interval_net.point_estimate }}
-              ({{ analysis.confidence_interval_net.lower }} &ndash;
-              {{ analysis.confidence_interval_net.upper }})
+              {{ formatR(detail.spec.model.win_r, locale) }} /
+              {{ formatR(detail.spec.model.loss_r, locale) }}
+            </dd>
+            <dt>{{ t('detail.nTrades') }}</dt>
+            <dd>{{ formatNumber(detail.spec.model.n_trades, locale, 0) }}</dd>
+            <dt>{{ t('detail.horizon') }}</dt>
+            <dd>
+              <template v-if="detail.spec.horizon_months !== null">
+                {{ formatNumber(detail.spec.horizon_months, locale, 0) }} {{ t('detail.months') }}
+              </template>
+              <template v-else>{{ t('detail.noHorizon') }}</template>
             </dd>
           </template>
         </dl>
       </section>
-      <p v-if="analysisError" role="alert" data-testid="analysis-error">{{ analysisError }}</p>
+
+      <section aria-labelledby="key-results-heading">
+        <h2 id="key-results-heading">{{ t('detail.keyResults') }}</h2>
+        <div class="metric-grid">
+          <MetricCard
+            :label="t(hasCagr ? 'detail.meanCagr' : 'detail.meanReturn')"
+            :value="formatPercent(hasCagr ? detail.summary.mean_cagr : detail.summary.mean_total_return, locale)"
+            :help="hasCagr ? t('detail.cagrHelp') : undefined"
+            data-testid="primary-return-value"
+          />
+          <MetricCard
+            v-if="hasCagr"
+            :label="t('detail.meanReturn')"
+            :value="formatPercent(detail.summary.mean_total_return, locale)"
+            :help="periodDescription"
+            data-testid="total-return-value"
+          />
+          <MetricCard
+            v-if="hasCagr"
+            :label="t('detail.meanMonthlyReturn')"
+            :value="formatPercent(detail.summary.mean_monthly_return_equivalent, locale)"
+            :help="t('detail.monthlyReturnHelp')"
+            data-testid="monthly-return-value"
+          />
+          <MetricCard
+            :label="t('detail.totalTrades')"
+            :value="resultsError ? '—' : formatNumber(totalTrades, locale, 0)"
+            data-testid="total-trades-value"
+          />
+          <MetricCard
+            :label="t('detail.maxDrawdown')"
+            :value="resultsError ? '—' : formatPercent(runZeroMaxDrawdown, locale)"
+            :help="t('guide.drawdownTitle')"
+          />
+          <MetricCard
+            v-if="detail.spec.type === 'monte_carlo'"
+            :label="t('list.lossProbability')"
+            :value="formatPercent(detail.summary.p_negative, locale)"
+          />
+          <MetricCard
+            v-else
+            :label="t('detail.finalCapital')"
+            :value="formatNumber(runZeroFinalCapital, locale, 2)"
+          />
+        </div>
+        <InfoNote
+          v-if="hasNoTrades"
+          :title="t('detail.noTradesTitle')"
+          :text="t('detail.noTradesText')"
+          data-testid="no-trades-note"
+        />
+      </section>
+
+      <section id="checks" class="next-steps">
+        <h2>{{ t('detail.nextSteps') }}</h2>
+        <p>{{ t('detail.nextStepsText') }}</p>
+        <div class="next-steps__actions">
+          <button
+            v-if="detail.spec.type === 'historical_backtest'"
+            type="button"
+            class="primary-action"
+            data-testid="open-oos"
+            @click="openCheck('oos')"
+          >
+            {{ t('detail.openOos') }}
+          </button>
+          <button type="button" data-testid="open-robustness" @click="openCheck('robustness')">
+            {{ t('detail.openRobustness') }}
+          </button>
+        </div>
+      </section>
 
       <section>
         <h2>{{ t('detail.equity') }}</h2>
         <p v-if="equityError" role="alert" data-testid="equity-error">{{ equityError }}</p>
         <EquityChart v-else :points="equity" />
       </section>
+
+      <section>
+        <details class="advanced-section">
+          <summary>{{ t('detail.summaryDetails') }}</summary>
+          <dl>
+            <dt>{{ t('detail.runs') }}</dt>
+            <dd>{{ formatNumber(detail.summary.runs, locale, 0) }}</dd>
+            <dt>{{ t('detail.runZeroFinalCapital') }}</dt>
+            <dd>{{ formatNumber(runZeroFinalCapital, locale, 2) }}</dd>
+            <dt>{{ t('detail.meanFinalCapital') }}</dt>
+            <dd>{{ formatNumber(meanFinalCapital, locale, 2) }}</dd>
+            <dt>{{ t('detail.totalTrades') }}</dt>
+            <dd>{{ resultsError ? '—' : formatNumber(totalTrades, locale, 0) }}</dd>
+            <dt>{{ t('detail.meanReturn') }}</dt>
+            <dd>{{ formatPercent(detail.summary.mean_total_return, locale) }}</dd>
+            <dt>{{ t('detail.medianReturn') }}</dt>
+            <dd>{{ formatPercent(detail.summary.median_total_return, locale) }}</dd>
+            <dt>{{ t('detail.stdevReturn') }}</dt>
+            <dd>{{ formatPercent(detail.summary.stdev_total_return, locale) }}</dd>
+            <dt>{{ t('detail.meanCagr') }}</dt>
+            <dd>{{ formatPercent(detail.summary.mean_cagr, locale) }}</dd>
+            <dt>{{ t('detail.medianCagr') }}</dt>
+            <dd>{{ formatPercent(detail.summary.median_cagr, locale) }}</dd>
+            <dt>{{ t('detail.stdevCagr') }}</dt>
+            <dd>{{ formatPercent(detail.summary.stdev_cagr, locale) }}</dd>
+            <dt>{{ t('detail.meanMonthlyReturn') }}</dt>
+            <dd>{{ formatPercent(detail.summary.mean_monthly_return_equivalent, locale) }}</dd>
+            <dt>{{ t('detail.medianMonthlyReturn') }}</dt>
+            <dd>{{ formatPercent(detail.summary.median_monthly_return_equivalent, locale) }}</dd>
+            <dt>{{ t('detail.stdevMonthlyReturn') }}</dt>
+            <dd>{{ formatPercent(detail.summary.stdev_monthly_return_equivalent, locale) }}</dd>
+            <dt>{{ t('detail.negativeProbability') }}</dt>
+            <dd>{{ formatPercent(detail.summary.p_negative, locale) }}</dd>
+            <dt>{{ t('detail.ruinedProbability') }}</dt>
+            <dd>{{ formatPercent(detail.summary.p_ruined, locale) }}</dd>
+          </dl>
+        </details>
+        <p v-if="resultsError" role="alert" data-testid="results-error">{{ resultsError }}</p>
+      </section>
+
+      <section v-if="analysis" data-testid="analysis-section">
+        <details class="advanced-section">
+          <summary>{{ t('detail.analysis') }}</summary>
+          <dl>
+            <dt>{{ t('detail.expectancyCi') }}</dt>
+            <dd>
+              {{ formatR(analysis.confidence_interval.point_estimate, locale) }}
+              ({{ formatNumber(analysis.confidence_interval.lower, locale) }} &ndash;
+              {{ formatNumber(analysis.confidence_interval.upper, locale) }})
+            </dd>
+            <dt>{{ t('detail.significantVsZero') }}</dt>
+            <dd>{{ t(analysis.significance_vs_zero.significant ? 'common.yes' : 'common.no') }}</dd>
+            <dt>{{ t('detail.sharpeGross') }}</dt>
+            <dd>{{ formatNumber(analysis.risk_adjusted.sharpe, locale) }}</dd>
+            <dt>{{ t('detail.sortinoGross') }}</dt>
+            <dd>{{ formatNumber(analysis.risk_adjusted.sortino, locale) }}</dd>
+            <dt>{{ t('detail.calmar') }}</dt>
+            <dd>{{ formatNumber(analysis.risk_adjusted.calmar, locale) }}</dd>
+            <template v-if="analysis.risk_adjusted_net">
+              <dt>{{ t('detail.sharpeNet') }}</dt>
+              <dd>{{ formatNumber(analysis.risk_adjusted_net.sharpe, locale) }}</dd>
+              <dt>{{ t('detail.sortinoNet') }}</dt>
+              <dd>{{ formatNumber(analysis.risk_adjusted_net.sortino, locale) }}</dd>
+            </template>
+            <template v-if="analysis.confidence_interval_net">
+              <dt>{{ t('detail.expectancyCiNet') }}</dt>
+              <dd>
+                {{ formatR(analysis.confidence_interval_net.point_estimate, locale) }}
+                ({{ formatNumber(analysis.confidence_interval_net.lower, locale) }} &ndash;
+                {{ formatNumber(analysis.confidence_interval_net.upper, locale) }})
+              </dd>
+            </template>
+          </dl>
+        </details>
+      </section>
+      <p v-if="analysisError" role="alert" data-testid="analysis-error">{{ analysisError }}</p>
+
+      <ExpectancyComparison id="comparison" :detail="detail" />
 
       <section>
         <h2>{{ t('detail.totalReturnDistribution') }}</h2>
@@ -241,8 +364,62 @@ watch(() => props.id, load)
         <p v-if="detail.spec.type === 'historical_backtest'" data-testid="historical-run-note">
           {{ t('detail.historicalRunNote') }}
         </p>
-        <p v-if="resultsError" role="alert" data-testid="results-error">{{ resultsError }}</p>
-        <RunsTable v-else :results="results" />
+        <RunsTable :results="results" />
+      </section>
+
+      <section id="parameters">
+        <details class="advanced-section">
+          <summary>{{ t('detail.parameters') }}</summary>
+          <p>{{ t('detail.parametersHint') }}</p>
+          <dl v-if="detail.spec.type === 'monte_carlo'">
+            <dt>{{ t('detail.seed') }}</dt>
+            <dd>{{ detail.seed }}</dd>
+            <dt>{{ t('detail.pWin') }}</dt>
+            <dd>{{ formatPercent(detail.spec.model.p_win, locale) }}</dd>
+            <dt>{{ t('detail.winR') }}</dt>
+            <dd>{{ formatR(detail.spec.model.win_r, locale) }}</dd>
+            <dt>{{ t('detail.lossR') }}</dt>
+            <dd>{{ formatR(detail.spec.model.loss_r, locale) }}</dd>
+            <dt>{{ t('detail.nTrades') }}</dt>
+            <dd>{{ formatNumber(detail.spec.model.n_trades, locale, 0) }}</dd>
+            <dt>{{ t('detail.riskUnitFraction') }}</dt>
+            <dd>{{ formatPercent(detail.spec.model.risk_unit_fraction, locale) }}</dd>
+            <dt>{{ t('detail.initialCapital') }}</dt>
+            <dd>{{ formatNumber(detail.spec.portfolio.initial_capital, locale, 2) }}</dd>
+            <dt>{{ t('detail.riskPerTrade') }}</dt>
+            <dd>{{ formatPercent(detail.spec.portfolio.risk_per_trade, locale) }}</dd>
+            <dt>{{ t('detail.commission') }}</dt>
+            <dd>{{ formatR(detail.spec.portfolio.commission, locale) }}</dd>
+            <dt>{{ t('detail.slippage') }}</dt>
+            <dd>{{ formatR(detail.spec.portfolio.slippage, locale) }}</dd>
+          </dl>
+          <dl v-else>
+            <dt>{{ t('detail.type') }}</dt>
+            <dd>{{ t(`type.${detail.spec.type}`) }}</dd>
+            <template v-for="[key, value] in historicalParamEntries" :key="key">
+              <dt>{{ parameterLabel(key) }}</dt>
+              <dd>{{ value }}</dd>
+            </template>
+          </dl>
+        </details>
+      </section>
+
+      <section id="export" class="export-section">
+        <h2>{{ t('detail.exportTitle') }}</h2>
+        <p>{{ t('detail.exportText') }}</p>
+        <div class="export-actions">
+          <a :href="exportUrl(props.id, 'json')" target="_blank" rel="noopener" data-testid="export-json-link">
+            {{ t('detail.exportJson') }}
+          </a>
+          <a
+            :href="exportUrl(props.id, 'markdown')"
+            target="_blank"
+            rel="noopener"
+            data-testid="export-markdown-link"
+          >
+            {{ t('detail.exportMarkdown') }}
+          </a>
+        </div>
       </section>
     </template>
   </div>
