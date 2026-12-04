@@ -7,6 +7,16 @@
 
 ### Added
 
+- Этап 1, инкремент 1: пользователи, bearer-сессии и восстановление доступа (`/auth/*`),
+  PBKDF2-хэширование паролей, SHA-256 digest токенов, audit log чувствительных действий.
+- Изоляция данных: `owner_id` у экспериментов и батчей, owner-scope во всех read/write
+  операциях API при включённом auth (`VECTORX_ENV=staging|production` или
+  `VECTORX_AUTH_REQUIRED=true`); роль `admin` — unscoped. Локальный demo без auth не изменился.
+- Fernet-шифрование секретов покоя (`VECTORX_SECRET_KEY`) и sliding-window rate limiting `/auth/*`.
+- Alembic-миграция `b7e3a10f9c24`: `users`, `sessions`, `password_reset_tokens`,
+  `audit_events`, `owner_id` у `experiments`/`experiment_batches`.
+- `scripts/backup.sh` — резервное копирование PostgreSQL с ротацией.
+- `docs/stage-1-plan.md` и пакет `docs/stage-1/`.
 - CAGR и геометрический месячный эквивалент для historical с фактическим scored-периодом.
 - Необязательный `horizon_months` для календарных метрик Monte Carlo; без горизонта они остаются `null`.
 - Отображение итоговой доходности вместе с периодом в RU/EN-интерфейсе и поддержка старых результатов.

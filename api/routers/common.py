@@ -10,8 +10,11 @@ def get_experiment_or_404(
     repo: PostgresExperimentRepository,
     *,
     include_trades: bool = False,
+    owner_id: int | None = None,
 ):
-    result = repo.get_experiment(experiment_id, include_trades=include_trades)
+    result = repo.get_experiment(
+        experiment_id, include_trades=include_trades, owner_id=owner_id
+    )
     if result is None:
         raise HTTPException(status_code=404, detail="experiment not found")
     return result

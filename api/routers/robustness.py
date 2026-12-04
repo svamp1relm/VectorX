@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 
 from api.data_paths import secure_experiment_spec, secure_sweep
-from api.dependencies import get_repository
+from api.dependencies import AuthContext, get_auth_context, get_repository
 from api.routers.common import get_experiment_or_404
 from api.schemas import WalkForwardRequest
 from api.serialization import (
@@ -35,7 +35,9 @@ MAX_BOOTSTRAP_WORK = 20_000_000
 
 
 @router.post("/out-of-sample")
-def create_out_of_sample(spec: OutOfSampleSpec) -> dict:
+def create_out_of_sample(
+    spec: OutOfSampleSpec, _auth: AuthContext = Depends(get_auth_context)
+) -> dict:
     base = secure_experiment_spec(spec.base)
     assert isinstance(base, HistoricalBacktestExperimentSpec)
     result = run_out_of_sample(spec.model_copy(update={"base": base}))
@@ -43,12 +45,16 @@ def create_out_of_sample(spec: OutOfSampleSpec) -> dict:
 
 
 @router.post("/robustness/sensitivity")
-def create_sensitivity_analysis(sweep: SweepSpec) -> dict:
+def create_sensitivity_analysis(
+    sweep: SweepSpec, _auth: AuthContext = Depends(get_auth_context)
+) -> dict:
     return sensitivity_result_to_dict(run_sensitivity_analysis(secure_sweep(sweep)))
 
 
 @router.post("/robustness/walk-forward")
-def create_walk_forward(spec: WalkForwardRequest) -> dict:
+def create_walk_forward(
+    spec: WalkForwardRequest, _auth: AuthContext = Depends(get_auth_context)
+) -> dict:
     windows = generate_walk_forward_windows(
         spec.start,
         spec.end,
@@ -84,13 +90,14 @@ def get_block_bootstrap(
     n_resamples: int = Query(default=2000, gt=0, le=20_000),
     cost_basis: Literal["gross_r", "net_r"] = "gross_r",
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
-    result = get_experiment_or_404(experiment_id, repo)
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     if not result.spec.storage.store_trades:
         raise AnalysisUnavailableError(
             "experiment was not saved with storage.store_trades=true; no raw trades to analyze"
         )
-    trade_runs = repo.get_analysis_trade_runs(experiment_id)
+    trade_runs = repo.get_analysis_trade_runs(experiment_id, owner_id=auth.owner_scope)
     sample_size = sum(len(run) for run in trade_runs)
     if sample_size * n_resamples > MAX_BOOTSTRAP_WORK:
         raise ExperimentTooLargeError(

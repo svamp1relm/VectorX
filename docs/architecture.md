@@ -38,6 +38,10 @@ YAML / HTTP spec
 - `src/vectorx/math/` — expectancy и общие R-функции.
 - `src/vectorx/simulation/` — Monte Carlo и портфельное sizing/equity.
 - `src/vectorx/marketdata/` — CSV snapshots, OHLCV validation, slicing, content hashes.
+- `src/vectorx/identity/` — пользователи, сессии, восстановление доступа, audit (этап 1);
+  контракт хранилища — `IdentityRepository`, реализация в `storage/postgres/`.
+- `src/vectorx/security/` — Fernet-шифрование секретов покоя, sliding-window rate limiter (этап 1).
+- `src/vectorx/environments.py` — development/test/staging/production и режим auth (этап 1).
 - `src/vectorx/strategy/` — Strategy Protocol, MA, Breakout, Buy&Hold, Random Entry.
 - `src/vectorx/backtest/` — next-open historical execution.
 - `src/vectorx/statistics/` — gross/net metrics, hist, CI, comparisons, risk-adjusted ratios.

@@ -10,6 +10,30 @@
 - CSV path вне `VECTORX_DATA_ROOT` — 403.
 - Тяжёлые операции синхронные; derived OOS/comparison/robustness результаты не сохраняются в БД.
 
+## Аутентификация (этап 1)
+
+Режим задаётся окружением: в `development`/`test` API работает анонимно (локальный
+demo), в `staging`/`production` требуется `Authorization: Bearer <token>` — анониму 401.
+Явный override — `VECTORX_AUTH_REQUIRED=true|false`.
+
+- `POST /auth/register` — `{email, password}` → 201, пользователь с ролью `user`.
+  Дубликат email — 400. Лимит 5/мин по IP (429).
+- `POST /auth/login` — `{email, password}` → `{token, token_type: "bearer", user}`.
+  Неверные учётные данные — 401. Лимит 10/мин.
+- `POST /auth/logout` — отзывает текущую сессию, 204. Требует Bearer.
+- `GET /auth/me` — текущий пользователь. Требует Bearer в любом окружении.
+- `POST /auth/password-reset/request` — `{email}` → 200 всегда; поле `reset_token`
+  присутствует только вне `production` (до появления mailer). Лимит 5/мин.
+- `POST /auth/password-reset/confirm` — `{token, new_password}` → 200; недействительный
+  или использованный токен — 400. Смена пароля отзывает все сессии.
+
+В auth-режиме чтения и записи экспериментов/батчей ограничены владельцем: чужой объект
+неотличим от несуществующего (404), списки содержат только свои объекты. Роль `admin`
+видит все объекты, включая legacy-строки без владельца (`owner_id NULL`).
+
+Все чувствительные действия (register/login/logout/password-reset) пишутся в audit log
+(таблица `audit_events`) — и успехи, и отказы.
+
 ## Experiments
 
 - `POST /experiments` — запустить spec и сохранить эксперимент, 201.

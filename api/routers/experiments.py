@@ -5,7 +5,7 @@ from dataclasses import replace
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from api.data_paths import secure_experiment_spec
-from api.dependencies import get_repository
+from api.dependencies import AuthContext, get_auth_context, get_repository
 from api.routers.common import get_experiment_or_404
 from api.schemas import ExpectancyComparisonRequest
 from api.serialization import (
@@ -43,20 +43,24 @@ MAX_BOOTSTRAP_WORK = 20_000_000
 
 @router.post("/experiments", status_code=201)
 def create_experiment(
-    spec: ExperimentSpec, repo: PostgresExperimentRepository = Depends(get_repository)
+    spec: ExperimentSpec,
+    repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
     result = run_experiment(secure_experiment_spec(spec))
-    experiment_id = repo.save_experiment(result)
+    experiment_id = repo.save_experiment(result, owner_id=auth.owner_id_on_create)
     return experiment_detail_to_dict(experiment_id, result)
 
 
 @router.post("/experiments/{experiment_id}/run", status_code=201)
 def rerun_experiment(
-    experiment_id: int, repo: PostgresExperimentRepository = Depends(get_repository)
+    experiment_id: int,
+    repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
-    existing = get_experiment_or_404(experiment_id, repo)
+    existing = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     result = run_experiment(existing.spec)
-    new_id = repo.save_experiment(result)
+    new_id = repo.save_experiment(result, owner_id=auth.owner_id_on_create)
     return experiment_detail_to_dict(new_id, result)
 
 
@@ -65,21 +69,25 @@ def list_experiments(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, gt=0, le=100),
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> list[dict]:
     return [
         experiment_summary_to_dict(experiment_id, result)
         for experiment_id, result in repo.list_experiment_summaries(
             offset=offset,
             limit=limit,
+            owner_id=auth.owner_scope,
         )
     ]
 
 
 @router.get("/experiments/{experiment_id}")
 def get_experiment(
-    experiment_id: int, repo: PostgresExperimentRepository = Depends(get_repository)
+    experiment_id: int,
+    repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
-    result = get_experiment_or_404(experiment_id, repo)
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     return experiment_detail_to_dict(experiment_id, result)
 
 
@@ -89,8 +97,9 @@ def get_experiment_results(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, gt=0, le=100),
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> list[dict]:
-    result = get_experiment_or_404(experiment_id, repo)
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     runs = result.run_results[offset : offset + limit]
     return [run_result_to_dict(run, include_equity=False) for run in runs]
 
@@ -107,8 +116,9 @@ def get_run(
     experiment_id: int,
     run_id: int,
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
-    result = get_experiment_or_404(experiment_id, repo)
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     run = _find_run_or_404(result, run_id)
     return run_result_to_dict(run, include_equity=True)
 
@@ -118,8 +128,9 @@ def get_equity(
     experiment_id: int,
     run_id: int = 0,
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> list[dict]:
-    result = get_experiment_or_404(experiment_id, repo)
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     run = _find_run_or_404(result, run_id)
     return equity_curve_to_dicts(run.equity_curve)
 
@@ -128,9 +139,14 @@ def get_equity(
 def compare_expectancy(
     payload: ExpectancyComparisonRequest,
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
-    monte_carlo = get_experiment_or_404(payload.monte_carlo_experiment_id, repo)
-    historical = get_experiment_or_404(payload.historical_experiment_id, repo)
+    monte_carlo = get_experiment_or_404(
+        payload.monte_carlo_experiment_id, repo, owner_id=auth.owner_scope
+    )
+    historical = get_experiment_or_404(
+        payload.historical_experiment_id, repo, owner_id=auth.owner_scope
+    )
     if not isinstance(monte_carlo.spec, MonteCarloExperimentSpec):
         raise HTTPException(
             status_code=422,
@@ -163,14 +179,15 @@ def get_analysis(
     seed: int = Query(default=0, ge=0),
     confidence: float = Query(default=0.95, gt=0.0, lt=1.0),
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> dict:
-    result = get_experiment_or_404(experiment_id, repo)
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
     if not result.spec.storage.store_trades:
         raise AnalysisUnavailableError(
             "experiment was not saved with storage.store_trades=true; no raw trades to analyze"
         )
 
-    trade_runs = repo.get_analysis_trade_runs(experiment_id)
+    trade_runs = repo.get_analysis_trade_runs(experiment_id, owner_id=auth.owner_scope)
     sample_size = sum(len(run) for run in trade_runs)
     if sample_size * 2000 > MAX_BOOTSTRAP_WORK:
         raise ExperimentTooLargeError(
@@ -225,10 +242,11 @@ def export_experiment(
     experiment_id: int,
     format: str = "json",
     repo: PostgresExperimentRepository = Depends(get_repository),
+    auth: AuthContext = Depends(get_auth_context),
 ) -> Response:
-    result = get_experiment_or_404(experiment_id, repo)
-    batch_id = repo.get_batch_id_for_experiment(experiment_id)
-    batch = repo.get_batch(batch_id) if batch_id is not None else None
+    result = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
+    batch_id = repo.get_batch_id_for_experiment(experiment_id, owner_id=auth.owner_scope)
+    batch = repo.get_batch(batch_id, owner_id=auth.owner_scope) if batch_id is not None else None
 
     if format == "json":
         return Response(content=render_json_report(result, batch=batch), media_type="application/json")

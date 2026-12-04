@@ -28,6 +28,13 @@ from vectorx.storage.postgres.serializers import (
 _TRADE_INSERT_CHUNK_SIZE = 5_000
 
 
+def _owned(row_owner_id: int | None, scope_owner_id: int | None) -> bool:
+    """Ownership check for scoped reads: `scope_owner_id=None` means unscoped
+    access (CLI / auth-disabled local mode); any other scope matches only rows
+    owned by exactly that user — legacy NULL-owner rows stay invisible."""
+    return scope_owner_id is None or row_owner_id == scope_owner_id
+
+
 def _params_from_spec(spec: ExperimentSpec) -> dict:
     if isinstance(spec, MonteCarloExperimentSpec):
         return {**spec.model.model_dump(mode="json"), **spec.portfolio.model_dump(mode="json")}
@@ -70,7 +77,9 @@ def _trade_from_row(row: TradeRow) -> Trade:
     )
 
 
-def _experiment_to_row(result: ExperimentResult, batch_id: int | None) -> ExperimentRow:
+def _experiment_to_row(
+    result: ExperimentResult, batch_id: int | None, owner_id: int | None = None
+) -> ExperimentRow:
     params = _params_from_spec(result.spec)
     row = ExperimentRow(
         name=result.name,
@@ -83,6 +92,7 @@ def _experiment_to_row(result: ExperimentResult, batch_id: int | None) -> Experi
         data_version=result.data_version,
         experiment_version=result.experiment_version,
         batch_id=batch_id,
+        owner_id=owner_id,
         summary=summary_to_json(result.summary),
         mean_total_return=result.summary.mean_total_return,
         median_total_return=result.summary.median_total_return,
@@ -119,8 +129,9 @@ def _save_experiment_in_session(
     session: Session,
     result: ExperimentResult,
     batch_id: int | None = None,
+    owner_id: int | None = None,
 ) -> int:
-    experiment_row = _experiment_to_row(result, batch_id)
+    experiment_row = _experiment_to_row(result, batch_id, owner_id)
     session.add(experiment_row)
     session.flush()
 
@@ -205,9 +216,15 @@ class PostgresExperimentRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def save_experiment(self, result: ExperimentResult, batch_id: int | None = None) -> int:
+    def save_experiment(
+        self,
+        result: ExperimentResult,
+        batch_id: int | None = None,
+        *,
+        owner_id: int | None = None,
+    ) -> int:
         with Session(self._engine) as session:
-            experiment_id = _save_experiment_in_session(session, result, batch_id)
+            experiment_id = _save_experiment_in_session(session, result, batch_id, owner_id)
             session.commit()
             return experiment_id
 
@@ -216,17 +233,20 @@ class PostgresExperimentRepository:
         hypothesis: str,
         notes: str | None,
         results: tuple[ExperimentResult, ...],
+        *,
+        owner_id: int | None = None,
     ) -> int:
         with Session(self._engine) as session:
             batch_row = ExperimentBatchRow(
                 hypothesis=hypothesis,
                 notes=notes,
                 created_at=datetime.now(UTC),
+                owner_id=owner_id,
             )
             session.add(batch_row)
             session.flush()
             for result in results:
-                _save_experiment_in_session(session, result, batch_row.id)
+                _save_experiment_in_session(session, result, batch_row.id, owner_id)
             session.commit()
             return batch_row.id
 
@@ -235,17 +255,20 @@ class PostgresExperimentRepository:
         experiment_id: int,
         *,
         include_trades: bool = True,
+        owner_id: int | None = None,
     ) -> ExperimentResult | None:
         with Session(self._engine) as session:
             row = session.get(ExperimentRow, experiment_id)
-            if row is None:
+            if row is None or not _owned(row.owner_id, owner_id):
                 return None
             return _result_from_row(row, include_runs=True, include_trades=include_trades)
 
-    def get_experiment_summary(self, experiment_id: int) -> ExperimentResult | None:
+    def get_experiment_summary(
+        self, experiment_id: int, *, owner_id: int | None = None
+    ) -> ExperimentResult | None:
         with Session(self._engine) as session:
             row = session.get(ExperimentRow, experiment_id)
-            if row is None:
+            if row is None or not _owned(row.owner_id, owner_id):
                 return None
             return _result_from_row(row, include_runs=False, include_trades=False)
 
@@ -254,48 +277,60 @@ class PostgresExperimentRepository:
         *,
         offset: int = 0,
         limit: int = 100,
+        owner_id: int | None = None,
     ) -> tuple[tuple[int, ExperimentResult], ...]:
+        statement = select(ExperimentRow).order_by(ExperimentRow.id)
+        if owner_id is not None:
+            statement = statement.where(ExperimentRow.owner_id == owner_id)
         with Session(self._engine) as session:
-            rows = session.execute(
-                select(ExperimentRow).order_by(ExperimentRow.id).offset(offset).limit(limit)
-            ).scalars()
+            rows = session.execute(statement.offset(offset).limit(limit)).scalars()
             return tuple(
                 (row.id, _result_from_row(row, include_runs=False, include_trades=False))
                 for row in rows
             )
 
-    def list_experiment_ids(self) -> tuple[int, ...]:
+    def list_experiment_ids(self, *, owner_id: int | None = None) -> tuple[int, ...]:
+        statement = select(ExperimentRow.id).order_by(ExperimentRow.id)
+        if owner_id is not None:
+            statement = statement.where(ExperimentRow.owner_id == owner_id)
         with Session(self._engine) as session:
-            rows = session.execute(select(ExperimentRow.id).order_by(ExperimentRow.id)).scalars()
+            rows = session.execute(statement).scalars()
             return tuple(rows)
 
-    def get_batch_id_for_experiment(self, experiment_id: int) -> int | None:
+    def get_batch_id_for_experiment(
+        self, experiment_id: int, *, owner_id: int | None = None
+    ) -> int | None:
         with Session(self._engine) as session:
             row = session.get(ExperimentRow, experiment_id)
-            return row.batch_id if row is not None else None
+            if row is None or not _owned(row.owner_id, owner_id):
+                return None
+            return row.batch_id
 
-    def save_batch(self, hypothesis: str, notes: str | None = None) -> int:
+    def save_batch(
+        self, hypothesis: str, notes: str | None = None, *, owner_id: int | None = None
+    ) -> int:
         batch_row = ExperimentBatchRow(
-            hypothesis=hypothesis, notes=notes, created_at=datetime.now(UTC)
+            hypothesis=hypothesis, notes=notes, created_at=datetime.now(UTC), owner_id=owner_id
         )
         with Session(self._engine) as session:
             session.add(batch_row)
             session.commit()
             return batch_row.id
 
-    def get_batch(self, batch_id: int) -> ExperimentBatch | None:
+    def get_batch(self, batch_id: int, *, owner_id: int | None = None) -> ExperimentBatch | None:
         with Session(self._engine) as session:
             row = session.get(ExperimentBatchRow, batch_id)
-            if row is None:
+            if row is None or not _owned(row.owner_id, owner_id):
                 return None
 
-            experiment_ids = tuple(
-                session.execute(
-                    select(ExperimentRow.id)
-                    .where(ExperimentRow.batch_id == batch_id)
-                    .order_by(ExperimentRow.id)
-                ).scalars()
+            statement = (
+                select(ExperimentRow.id)
+                .where(ExperimentRow.batch_id == batch_id)
+                .order_by(ExperimentRow.id)
             )
+            if owner_id is not None:
+                statement = statement.where(ExperimentRow.owner_id == owner_id)
+            experiment_ids = tuple(session.execute(statement).scalars())
             return ExperimentBatch(
                 id=row.id,
                 hypothesis=row.hypothesis,
@@ -304,23 +339,25 @@ class PostgresExperimentRepository:
                 experiment_ids=experiment_ids,
             )
 
-    def list_batch_ids(self) -> tuple[int, ...]:
+    def list_batch_ids(self, *, owner_id: int | None = None) -> tuple[int, ...]:
+        statement = select(ExperimentBatchRow.id).order_by(ExperimentBatchRow.id)
+        if owner_id is not None:
+            statement = statement.where(ExperimentBatchRow.owner_id == owner_id)
         with Session(self._engine) as session:
-            rows = session.execute(
-                select(ExperimentBatchRow.id).order_by(ExperimentBatchRow.id)
-            ).scalars()
+            rows = session.execute(statement).scalars()
             return tuple(rows)
 
-    def list_batches(self) -> tuple[ExperimentBatch, ...]:
+    def list_batches(self, *, owner_id: int | None = None) -> tuple[ExperimentBatch, ...]:
+        batch_statement = select(ExperimentBatchRow).order_by(ExperimentBatchRow.id)
+        link_statement = select(ExperimentRow.id, ExperimentRow.batch_id).order_by(
+            ExperimentRow.id
+        )
+        if owner_id is not None:
+            batch_statement = batch_statement.where(ExperimentBatchRow.owner_id == owner_id)
+            link_statement = link_statement.where(ExperimentRow.owner_id == owner_id)
         with Session(self._engine) as session:
-            batch_rows = tuple(
-                session.execute(select(ExperimentBatchRow).order_by(ExperimentBatchRow.id))
-                .scalars()
-                .all()
-            )
-            experiment_links = session.execute(
-                select(ExperimentRow.id, ExperimentRow.batch_id).order_by(ExperimentRow.id)
-            ).all()
+            batch_rows = tuple(session.execute(batch_statement).scalars().all())
+            experiment_links = session.execute(link_statement).all()
             ids_by_batch: dict[int, list[int]] = {}
             for experiment_id, batch_id in experiment_links:
                 if batch_id is not None:
@@ -339,19 +376,25 @@ class PostgresExperimentRepository:
     def get_analysis_trade_runs(
         self,
         experiment_id: int,
+        *,
+        owner_id: int | None = None,
     ) -> tuple[tuple[tuple[float, float | None], ...], ...]:
         """Read only gross/net R values, grouped and ordered by run and trade."""
+        statement = (
+            select(
+                RunRow.run_index,
+                TradeRow.r_multiple,
+                TradeRow.net_r_multiple,
+            )
+            .join(TradeRow, TradeRow.run_id == RunRow.id)
+            .join(ExperimentRow, RunRow.experiment_id == ExperimentRow.id)
+            .where(RunRow.experiment_id == experiment_id)
+            .order_by(RunRow.run_index, TradeRow.trade_index)
+        )
+        if owner_id is not None:
+            statement = statement.where(ExperimentRow.owner_id == owner_id)
         with Session(self._engine) as session:
-            rows = session.execute(
-                select(
-                    RunRow.run_index,
-                    TradeRow.r_multiple,
-                    TradeRow.net_r_multiple,
-                )
-                .join(TradeRow, TradeRow.run_id == RunRow.id)
-                .where(RunRow.experiment_id == experiment_id)
-                .order_by(RunRow.run_index, TradeRow.trade_index)
-            ).all()
+            rows = session.execute(statement).all()
             grouped: dict[int, list[tuple[float, float | None]]] = {}
             for run_index, gross, net in rows:
                 grouped.setdefault(run_index, []).append((gross, net))

@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routers import batches, experiments, robustness
+from api.routers import auth, batches, experiments, robustness
 from vectorx.core.errors import VectorXError
 
 app = FastAPI(title="VectorX API")
@@ -30,6 +30,7 @@ async def domain_error_handler(_request: Request, exc: VectorXError) -> JSONResp
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
+app.include_router(auth.router)
 app.include_router(experiments.router)
 app.include_router(batches.router)
 app.include_router(robustness.router)

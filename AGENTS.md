@@ -6,7 +6,11 @@ VectorX — локальная исследовательская платфор
 Это не торговый бот: нет live-ордеров, MEXC, CCXT, WebSocket или подключения к биржам.
 
 Не добавляйте без отдельного решения live trading, auth, job queue, Redis, Kafka, Kubernetes,
-ML, multiprocessing, Nuxt или pandas как ядро.
+ML, multiprocessing, Nuxt или pandas как ядро. Отдельное решение по auth принято: этап 1
+дорожной карты (`docs/stage-1-plan.md`) вводит пользователей и сессии через
+`src/vectorx/identity/` + `api/routers/auth.py`; локальный demo-режим
+(`VECTORX_ENV=development`) остаётся без auth. Job queue, Redis и Kafka по-прежнему
+запрещены — фоновые обновления проектируются отдельным решением (шаг 7 плана этапа 1).
 
 ## Архитектурные правила
 
