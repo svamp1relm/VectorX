@@ -69,6 +69,20 @@ if [[ -f "$ROOT_DIR/.venv/bin/activate" ]]; then
   source "$ROOT_DIR/.venv/bin/activate"
 fi
 
+# Токены read-only подключений (этап 4) шифруются Fernet-ключом (D-106). В демо
+# ключ генерируется один раз и хранится локально в .demo/ (каталог не
+# коммитится) — перезапуск демо сохраняет доступ к уже сохранённым токенам.
+if [[ -z "${VECTORX_SECRET_KEY:-}" ]]; then
+  if [[ -f "$RUN_DIR/secret_key" ]]; then
+    VECTORX_SECRET_KEY="$(cat "$RUN_DIR/secret_key")"
+  else
+    VECTORX_SECRET_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+    printf '%s' "$VECTORX_SECRET_KEY" >"$RUN_DIR/secret_key"
+    chmod 600 "$RUN_DIR/secret_key"
+  fi
+fi
+export VECTORX_SECRET_KEY
+
 echo "==> Alembic upgrade head"
 alembic upgrade head
 

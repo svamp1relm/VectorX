@@ -8,6 +8,22 @@ import type {
   BatchSummary,
   BlockBootstrapRequest,
   BlockBootstrapResult,
+  CapitalAccount,
+  CapitalAccountCreatePayload,
+  CapitalAccountValuation,
+  CapitalConnection,
+  CapitalConnectionCreatePayload,
+  CapitalConnectionSyncSummary,
+  CapitalDashboard,
+  CapitalFxRate,
+  CapitalImportCreatePayload,
+  CapitalImportPreview,
+  CapitalPosition,
+  CapitalPositionCorrectionPayload,
+  CapitalPositionCreatePayload,
+  CapitalPositionVersion,
+  CapitalReconciliation,
+  CapitalReconciliationResolution,
   CatalogAccount,
   CatalogCalendarDay,
   CatalogDataPoint,
@@ -229,4 +245,148 @@ export function compareInstruments(
 
 export function earlyExitScenario(payload: EarlyExitRequestPayload): Promise<EarlyExitResponse> {
   return postJson<EarlyExitResponse>('/compare/early-exit', payload)
+}
+
+// ---- Capital accounts (stage 4, S2.1) ------------------------------------
+
+export function listCapitalAccounts(includeArchived = false): Promise<CapitalAccount[]> {
+  const query = includeArchived ? '?include_archived=true' : ''
+  return getJson<CapitalAccount[]>(`/accounts${query}`)
+}
+
+export function createCapitalAccount(
+  payload: CapitalAccountCreatePayload,
+): Promise<CapitalAccount> {
+  return postJson<CapitalAccount>('/accounts', payload)
+}
+
+export function archiveCapitalAccount(id: number, confirm: boolean): Promise<CapitalAccount> {
+  return postJson<CapitalAccount>(`/accounts/${id}/archive`, { confirm })
+}
+
+export function listCapitalPositions(accountId: number): Promise<CapitalPosition[]> {
+  return getJson<CapitalPosition[]>(`/accounts/${accountId}/positions`)
+}
+
+export function addCapitalPosition(
+  accountId: number,
+  payload: CapitalPositionCreatePayload,
+): Promise<CapitalPosition> {
+  return postJson<CapitalPosition>(`/accounts/${accountId}/positions`, payload)
+}
+
+export function correctCapitalPosition(
+  positionId: number,
+  payload: CapitalPositionCorrectionPayload,
+): Promise<CapitalPositionVersion> {
+  return postJson<CapitalPositionVersion>(`/positions/${positionId}/corrections`, payload)
+}
+
+export function getCapitalPositionHistory(
+  positionId: number,
+): Promise<CapitalPositionVersion[]> {
+  return getJson<CapitalPositionVersion[]>(`/positions/${positionId}/history`)
+}
+
+// ---- Import sessions (stage 4, step 2, S2.2) -------------------------------
+
+export function createCapitalImport(
+  payload: CapitalImportCreatePayload,
+): Promise<CapitalImportPreview> {
+  return postJson<CapitalImportPreview>('/accounts/imports', payload)
+}
+
+export function confirmCapitalImport(
+  importId: number,
+  mode: 'all' | 'valid_only',
+): Promise<CapitalImportPreview> {
+  return postJson<CapitalImportPreview>(`/accounts/imports/${importId}/confirm`, { mode })
+}
+
+// ---- Valuation (stage 4, step 3) --------------------------------------------
+
+export function addCapitalFxRate(payload: {
+  base_currency: string
+  quote_currency: string
+  rate: string
+  as_of: string
+}): Promise<CapitalFxRate> {
+  return postJson<CapitalFxRate>('/accounts/fx-rates', payload)
+}
+
+export function listCapitalFxRates(): Promise<CapitalFxRate[]> {
+  return getJson<CapitalFxRate[]>('/accounts/fx-rates')
+}
+
+export function getCapitalAccountValuation(
+  accountId: number,
+  targetCurrency = 'RUB',
+  onDate?: string,
+): Promise<CapitalAccountValuation> {
+  const query = new URLSearchParams({ target_currency: targetCurrency })
+  if (onDate) query.set('on_date', onDate)
+  return getJson<CapitalAccountValuation>(`/accounts/${accountId}/valuation?${query}`)
+}
+
+// ---- Capital dashboard (stage 4, step 5) ------------------------------------
+
+export function getCapitalDashboard(targetCurrency = 'RUB'): Promise<CapitalDashboard> {
+  const query = new URLSearchParams({ target_currency: targetCurrency })
+  return getJson<CapitalDashboard>(`/accounts/dashboard?${query}`)
+}
+
+// ---- Read-only connections (stage 4, step 6) ---------------------------------
+
+export function listCapitalConnections(): Promise<CapitalConnection[]> {
+  return getJson<CapitalConnection[]>('/accounts/connections')
+}
+
+export function connectCapitalAccount(
+  payload: CapitalConnectionCreatePayload,
+): Promise<CapitalConnection> {
+  return postJson<CapitalConnection>('/accounts/connections', payload)
+}
+
+export function syncCapitalConnection(
+  connectionId: number,
+): Promise<CapitalConnectionSyncSummary> {
+  return postJson<CapitalConnectionSyncSummary>(
+    `/accounts/connections/${connectionId}/sync`,
+    {},
+  )
+}
+
+export function revokeCapitalConnection(
+  connectionId: number,
+  confirm: boolean,
+): Promise<CapitalConnection> {
+  return postJson<CapitalConnection>(`/accounts/connections/${connectionId}/revoke`, {
+    confirm,
+  })
+}
+
+// ---- Reconciliation (stage 4, step 7) -----------------------------------------
+
+export function checkCapitalPosition(
+  accountId: number,
+  payload: { position_id: number; expected_quantity: string; note?: string },
+): Promise<CapitalReconciliation> {
+  return postJson<CapitalReconciliation>(`/accounts/${accountId}/reconciliations`, payload)
+}
+
+export function listCapitalReconciliations(
+  accountId: number,
+): Promise<CapitalReconciliation[]> {
+  return getJson<CapitalReconciliation[]>(`/accounts/${accountId}/reconciliations`)
+}
+
+export function resolveCapitalReconciliation(
+  reconciliationId: number,
+  resolution: CapitalReconciliationResolution,
+  confirm: boolean,
+): Promise<CapitalReconciliation> {
+  return postJson<CapitalReconciliation>(
+    `/accounts/reconciliations/${reconciliationId}/resolve`,
+    { resolution, confirm },
+  )
 }

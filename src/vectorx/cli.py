@@ -83,6 +83,26 @@ def _run_command(config_path: Path) -> int:
     return 0
 
 
+def _build_connections_service(engine):
+    """Wire the read-only connection sync (stage 4, S2.4) when token
+    encryption is configured; without VECTORX_SECRET_KEY the job type is
+    simply not registered."""
+    from vectorx.accounts.connections import (
+        ConnectionsService,
+        default_provider_registry,
+    )
+    from vectorx.security.secrets import SecretKeyError, cipher_from_env
+    from vectorx.storage.postgres.account_repository import PostgresAccountsRepository
+
+    try:
+        cipher = cipher_from_env()
+    except SecretKeyError:
+        return None
+    return ConnectionsService(
+        PostgresAccountsRepository(engine), default_provider_registry(), cipher
+    )
+
+
 def _jobs_run_due_command(limit: int) -> int:
     db_url = _require_database_url()
 
@@ -101,7 +121,10 @@ def _jobs_run_due_command(limit: int) -> int:
 
     engine = create_engine(db_url)
     try:
-        summary = build_default_runner(PostgresJobRepository(engine)).run_due(limit=limit)
+        connections = _build_connections_service(engine)
+        summary = build_default_runner(
+            PostgresJobRepository(engine), connections=connections
+        ).run_due(limit=limit)
     finally:
         engine.dispose()
 

@@ -17,6 +17,13 @@ vi.mock('./api', () => ({
   runWalkForward: vi.fn(),
   getBlockBootstrap: vi.fn(),
   exportUrl: vi.fn(() => 'http://example.com/export'),
+  listCapitalAccounts: vi.fn().mockResolvedValue([]),
+  createCapitalAccount: vi.fn(),
+  archiveCapitalAccount: vi.fn(),
+  listCapitalPositions: vi.fn().mockResolvedValue([]),
+  addCapitalPosition: vi.fn(),
+  correctCapitalPosition: vi.fn(),
+  getCapitalPositionHistory: vi.fn(),
 }))
 
 describe('App', () => {
@@ -79,11 +86,21 @@ describe('App', () => {
     expect(wrapper.findComponent({ name: 'ExperimentsList' }).exists()).toBe(false)
   })
 
-  it('opens the plain-language guide from the main navigation', async () => {
+  it('opens the accounts view from the main navigation', async () => {
     const wrapper = mount(App)
     const viewSwitch = wrapper.get('[data-testid="view-switch"]')
 
     await viewSwitch.findAll('button')[3].trigger('click')
+
+    expect(wrapper.findComponent({ name: 'AccountsView' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'ExperimentsList' }).exists()).toBe(false)
+  })
+
+  it('opens the plain-language guide from the main navigation', async () => {
+    const wrapper = mount(App)
+    const viewSwitch = wrapper.get('[data-testid="view-switch"]')
+
+    await viewSwitch.findAll('button')[4].trigger('click')
 
     expect(wrapper.findComponent({ name: 'GlossaryView' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'OutOfSampleView' }).exists()).toBe(false)

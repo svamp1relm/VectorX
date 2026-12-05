@@ -150,6 +150,108 @@ quarantined`) + `reason` вместо `value`. В auth-режиме снимки
   обязательные входы возвращаются как `status: "error"` с
   `FIELD_REQUIRED`/`TAX_UNKNOWN` — нули не подставляются.
 
+## Accounts (этап 4)
+
+Контур учёта капитала: ручной ввод счетов и позиций (S2.1) с версионированной
+историей значений. Десятичные значения — строки (ADR-NEXT-04); неизвестная цена
+— `null`, ноль не подставляется. Исправление значения создаёт новую версию
+(`version`/`supersedes_id`), история не переписывается. В auth-режиме счета
+изолированы владельцем (чужое = 404).
+
+- `POST /accounts` — `{organization?, kind, name, currency, note?,
+  allow_duplicate?}`, 201. Дубликат по идентичности — 400 `DUPLICATE_VALUE`,
+  если не передан `allow_duplicate: true`.
+- `GET /accounts?include_archived=` — список счетов владельца.
+- `GET /accounts/{id}` — карточка счёта; 404 для чужого/отсутствующего.
+- `POST /accounts/{id}/archive` — `{confirm}`; без `confirm: true` — 400
+  `CONFIRMATION_REQUIRED`. Архивный счёт не принимает новые позиции и
+  корректировки (400 `ACCOUNT_ARCHIVED`), запись и история сохраняются.
+- `POST /accounts/{id}/positions` — `{asset_kind, asset_ref, unit, quantity,
+  price?, price_currency?, price_as_of?, status?, note?}`, 201. `price` без
+  валюты/даты (и наоборот) — 400 `FIELD_REQUIRED`; дубликат позиции — 400
+  `DUPLICATE_VALUE` (изменение — только корректировкой).
+- `GET /accounts/{id}/positions` — позиции с текущей версией значения.
+- `POST /positions/{id}/corrections` — `{quantity, price?, price_currency?,
+  price_as_of?, note?}`, 201: новая версия поверх текущей.
+- `GET /positions/{id}/history` — все версии значения, новые первыми.
+- `POST /accounts/imports` — `{account_id, filename, content, mapping?}`, 201:
+  разбор CSV (разделитель определяется автоматически, маппинг колонок
+  `канон=колонка файла`) в предпросмотр без применения; идемпотентен по
+  `(владелец, счёт, content hash)` — повторная загрузка возвращает ту же сессию.
+- `GET /accounts/imports/{id}` — сессия и строки (статусы `valid | error |
+  duplicate | imported`, машинная причина, значения); 404 для чужого.
+- `POST /accounts/imports/{id}/confirm` — `{mode}`; `all` требует ноль строк с
+  ошибками (иначе 400 `IMPORT_HAS_ERRORS`), `valid_only` применяет валидное
+  подмножество. Дубликаты пропускаются и попадают в отчёт, автоматически не
+  объединяются. Повторный confirm возвращает сохранённый отчёт без побочных
+  эффектов. Импортированные версии позиций несут `import_id` (provenance).
+- `POST /accounts/fx-rates` — `{base_currency, quote_currency, rate, as_of}`,
+  201: подтверждённый курс конвертации (S2.1). Одинаковые валюты — 400
+  `INVALID_CURRENCY`, неположительный курс — 400 `INVALID_AMOUNT`.
+- `GET /accounts/fx-rates` — курсы владельца.
+- `GET /accounts/{id}/valuation?target_currency=&on_date=` — оценка позиций в
+  валюте оценки: только подтверждённые цены и курсы с `as_of <= on_date`
+  (будущий курс для прошлой даты не используется). Позиция без цены/курса,
+  черновик или неподдерживаемый актив исключаются из суммы со статусом
+  `price_unknown | fx_unknown | draft_excluded | unsupported`; `total` при
+  этом не null только по оценённым позициям и `complete: false`.
+- `GET /accounts/{id}/valuation-history?dates=YYYY-MM-DD,...&target_currency=` —
+  история записанной стоимости: для каждой даты оценивается последняя версия,
+  записанная до конца этого дня; будущие записи в прошлое не попадают. Даты
+  сортируются и дедуплицируются; битая дата — 400 `INVALID_PERIOD`.
+- `POST /accounts/{id}/flows` — `{kind: deposit|withdrawal, amount, currency,
+  occurred_on, note?}`, 201: внешний денежный поток счёта. Неположительная
+  сумма — 400 `INVALID_AMOUNT`; архивный счёт — 400 `ACCOUNT_ARCHIVED`.
+- `GET /accounts/{id}/flows` — потоки счёта по дате операции.
+- `POST /accounts/transfers` — `{outflow_id, inflow_id, note?}`, 201: явная
+  связь вывода на одном своём счёте с вводом на другом (исключение двойного
+  учёта). v1 связывает только потоки одной валюты и равной суммы; неоднозначные
+  пары (один счёт, неверное направление, разные сумма/валюта) — 400
+  `CONTRADICTORY_VALUES`, уже связанный поток — 400 `FLOW_ALREADY_LINKED`.
+  Связанные активным переводом потоки внутренние: не доход/расход капитала.
+- `GET /accounts/transfers` — переводы владельца.
+- `POST /accounts/transfers/{id}/cancel` — `{confirm}`; без `confirm: true` —
+  400 `CONFIRMATION_REQUIRED`. Отмена сохраняет запись (append-only аудит),
+  потоки снова считаются внешними.
+- `GET /accounts/dashboard?target_currency=&on_date=` — read model дашборда
+  капитала (S2.3): общая оценка `total` (null при неизвестности — ноль не
+  подставляется) с мерой полноты `completeness` (оценено/всего позиций, без
+  цены, без курса, черновики, неподдерживаемые, устаревшие цены старше 30
+  дней, счета в архиве, счета без подключения), доли по счетам/типам
+  активов/организациям (`share` — доля от оценённого итога, null при
+  неизвестном итоге) и движение капитала по внешним потокам (без активных
+  переводов). Архивные счета из итога исключены. `complete: false` при любых
+  пробелах или устаревших ценах.
+- `POST /accounts/connections` — `{account_id, provider, token, scopes?}`, 201:
+  read-only подключение к провайдеру (S2.4). Токен принимается один раз,
+  хранится только как Fernet-шифротекст (D-106) и никогда не возвращается;
+  без `VECTORX_SECRET_KEY` — 400 `SECRET_KEY_NOT_CONFIGURED`. Права вне
+  read-only набора (`balances:read`, `positions:read`, `transactions:read`)
+  блокируют подключение — 400 `TRADING_SCOPE_FORBIDDEN`; неизвестный
+  провайдер — 400 `UNKNOWN_PROVIDER` (реальные адаптеры — после Q-203, в v1
+  только double `demo-broker`).
+- `GET /accounts/connections` — подключения владельца (без токенов).
+- `POST /accounts/connections/{id}/sync` — ручной перезапуск синхронизации:
+  идемпотентный upsert позиций по идентичности (повтор не создаёт дубликатов,
+  изменённые значения — новыми версиями с `source_code: SRC-013`); сбой не
+  затирает подтверждённые значения, а фиксирует состояние (`sync_error`,
+  `token_expired`, `insufficient_scopes`). Отозванное подключение — 400
+  `CONNECTION_REVOKED`. Периодический фон — job `connection_sync` (D-111).
+- `POST /accounts/connections/{id}/revoke` — `{confirm}`; без `confirm: true`
+  — 400 `CONFIRMATION_REQUIRED`. Отзыв останавливает обновления (периодические
+  задания пропускают отозванные) и затирает шифротекст токена; запись и
+  история сохраняются.
+- `POST /accounts/{id}/reconciliations` — `{position_id, expected_quantity,
+  note?}`, 201: сверка позиции со значением выписки (S2.3). Совпадение —
+  `match`; расхождение — `mismatch`, остаётся видимым и не разрешается
+  автоматически. Неположительное ожидание — 400 `INVALID_AMOUNT`.
+- `GET /accounts/{id}/reconciliations` — история сверок счёта.
+- `POST /accounts/reconciliations/{id}/resolve` — `{resolution:
+  statement|current, confirm}`; без `confirm: true` — 400
+  `CONFIRMATION_REQUIRED`. `statement` применяет значение выписки новой
+  версией-корректировкой (история сохраняется), `current` оставляет
+  записанное. Повторный resolve разрешённой записи — без побочных эффектов.
+
 ## Ограничения доступа
 
 Auth и WebSocket отсутствуют по local research design. Не публикуйте API напрямую в сеть. PostgreSQL

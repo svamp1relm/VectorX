@@ -92,6 +92,10 @@ def clean_postgres_engine(postgres_engine: Engine) -> Engine:
         conn.exec_driver_sql(
             "TRUNCATE TABLE runs, experiments, experiment_batches, jobs, "
             "sessions, password_reset_tokens, audit_events, users, "
+            "capital_import_rows, capital_imports, capital_fx_rates, "
+            "capital_flows, capital_transfers, capital_connections, "
+            "capital_reconciliations, "
+            "capital_position_versions, capital_positions, capital_accounts, "
             "field_values, calendar_days, tariff_rules, tax_rules, quotes, "
             "metal_terms, ofz_events, ofz_terms, deposit_terms, accounts, "
             "instruments, brokers, banks, snapshots, source_documents "

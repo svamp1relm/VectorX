@@ -4,18 +4,28 @@
 `docs/stage-1/02-security-model.md`; `session_cleanup` purges expired
 sessions and password reset tokens. Both handlers are idempotent: a repeated
 run for the same window deletes zero rows.
+
+Stage 4 adds `connection_sync` (S2.4): an hourly pass over non-revoked
+read-only connections. It is registered only when a `ConnectionsService`
+is provided (the CLI wires it when `VECTORX_SECRET_KEY` is configured);
+the sync itself is idempotent and revoked connections are never synced.
 """
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from vectorx.identity.models import utc_now
 from vectorx.jobs.models import Job, PeriodicJobSpec
 from vectorx.jobs.repository import JobRepository
 from vectorx.jobs.runner import JobRunner
 
+if TYPE_CHECKING:
+    from vectorx.accounts.connections import ConnectionsService
+
 AUDIT_RETENTION = "audit_retention"
 SESSION_CLEANUP = "session_cleanup"
+CONNECTION_SYNC = "connection_sync"
 
 AUDIT_RETENTION_AGE = timedelta(days=365)
 
@@ -47,11 +57,30 @@ def _session_cleanup_handler(
     return handle
 
 
+def _connection_sync_handler(connections: "ConnectionsService") -> Callable[[Job], dict]:
+    def handle(job: Job) -> dict:
+        summaries = connections.sync_all_active()
+        return {
+            "synced": sum(1 for s in summaries if s.status.value == "active"),
+            "failed": sum(1 for s in summaries if s.status.value != "active"),
+        }
+
+    return handle
+
+
 def build_default_runner(
-    repository: JobRepository, now: Callable[[], datetime] = utc_now
+    repository: JobRepository,
+    now: Callable[[], datetime] = utc_now,
+    connections: "ConnectionsService | None" = None,
 ) -> JobRunner:
     handlers = {
         AUDIT_RETENTION: _audit_retention_handler(repository, now),
         SESSION_CLEANUP: _session_cleanup_handler(repository, now),
     }
-    return JobRunner(repository, handlers=handlers, periodic=PERIODIC_JOBS, now=now)
+    periodic = list(PERIODIC_JOBS)
+    if connections is not None:
+        handlers[CONNECTION_SYNC] = _connection_sync_handler(connections)
+        periodic.append(
+            PeriodicJobSpec(job_type=CONNECTION_SYNC, period=timedelta(hours=1))
+        )
+    return JobRunner(repository, handlers=handlers, periodic=tuple(periodic), now=now)

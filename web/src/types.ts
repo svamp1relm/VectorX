@@ -629,3 +629,274 @@ export interface EarlyExitResponse {
   field: string | null
   values: Record<string, string | null>
 }
+
+// ---- Capital accounts (stage 4, S2.1) ------------------------------------
+// Decimals are strings (ADR-NEXT-04); an unknown price is null, never zero.
+
+export type CapitalAccountKind =
+  | 'cash'
+  | 'deposit'
+  | 'brokerage'
+  | 'metal'
+  | 'crypto'
+  | 'other'
+
+export type CapitalAssetKind =
+  | 'currency'
+  | 'deposit'
+  | 'security'
+  | 'metal'
+  | 'crypto'
+  | 'unsupported'
+
+export interface CapitalAccount {
+  id: number
+  organization: string
+  kind: CapitalAccountKind
+  name: string
+  currency: string
+  status: 'active' | 'archived'
+  note: string
+  created_at: string
+  archived_at: string | null
+}
+
+export interface CapitalPositionVersion {
+  id: number
+  position_id: number
+  version: number
+  supersedes_id: number | null
+  quantity: string
+  price: string | null
+  price_currency: string | null
+  price_as_of: string | null
+  source_code: string
+  status: 'draft' | 'confirmed'
+  note: string
+  created_at: string
+}
+
+export interface CapitalPosition {
+  id: number
+  account_id: number
+  asset_kind: CapitalAssetKind
+  asset_ref: string
+  unit: string
+  created_at: string
+  current: CapitalPositionVersion
+}
+
+export interface CapitalAccountCreatePayload {
+  organization?: string
+  kind: CapitalAccountKind
+  name: string
+  currency: string
+  note?: string
+  allow_duplicate?: boolean
+}
+
+export interface CapitalPositionCreatePayload {
+  asset_kind: CapitalAssetKind
+  asset_ref: string
+  unit: string
+  quantity: string
+  price?: string | null
+  price_currency?: string | null
+  price_as_of?: string | null
+  status?: 'draft' | 'confirmed'
+  note?: string
+}
+
+export interface CapitalPositionCorrectionPayload {
+  quantity: string
+  price?: string | null
+  price_currency?: string | null
+  price_as_of?: string | null
+  note?: string
+}
+
+// ---- Import sessions (stage 4, step 2, S2.2) ------------------------------
+
+export interface CapitalImportSession {
+  id: number
+  account_id: number
+  filename: string
+  format: string
+  content_hash: string
+  mapping: Record<string, string>
+  status: 'preview' | 'confirmed'
+  report: {
+    total_rows?: number
+    added?: number
+    duplicates_skipped?: number
+    errors_skipped?: number
+  }
+  created_at: string
+  confirmed_at: string | null
+}
+
+export interface CapitalImportRow {
+  id: number
+  row_no: number
+  status: 'valid' | 'error' | 'duplicate' | 'imported'
+  reason: string | null
+  payload: Record<string, string>
+  position_id: number | null
+}
+
+export interface CapitalImportPreview {
+  session: CapitalImportSession
+  rows: CapitalImportRow[]
+}
+
+export interface CapitalImportCreatePayload {
+  account_id: number
+  filename: string
+  content: string
+  mapping?: Record<string, string>
+}
+
+// ---- Valuation (stage 4, step 3) -------------------------------------------
+
+export interface CapitalFxRate {
+  id: number
+  base_currency: string
+  quote_currency: string
+  rate: string
+  as_of: string
+  source_code: string
+  created_at: string
+}
+
+export type CapitalValuationStatus =
+  | 'ok'
+  | 'price_unknown'
+  | 'fx_unknown'
+  | 'draft_excluded'
+  | 'unsupported'
+
+export interface CapitalPositionValuation {
+  position_id: number
+  asset_kind: CapitalAssetKind
+  asset_ref: string
+  unit: string
+  quantity: string
+  value_original: string | null
+  value_currency: string | null
+  value_target: string | null
+  fx_rate: string | null
+  fx_as_of: string | null
+  fx_source: string | null
+  status: CapitalValuationStatus
+  reason: string | null
+}
+
+export interface CapitalAccountValuation {
+  account_id: number
+  target_currency: string
+  as_of: string
+  total: string | null
+  complete: boolean
+  positions: CapitalPositionValuation[]
+}
+
+// ---- Capital dashboard (stage 4, step 5, S2.3) ------------------------------
+
+export interface CapitalDashboardShare {
+  key: string
+  value: string
+  share: string | null
+}
+
+export interface CapitalDashboardAccountEntry {
+  account: CapitalAccount
+  valuation: CapitalAccountValuation
+  share: string | null
+}
+
+export interface CapitalDashboardMovement {
+  currency: string
+  deposits: string
+  withdrawals: string
+  net: string
+}
+
+export interface CapitalCompleteness {
+  positions_total: number
+  positions_valued: number
+  price_unknown: number
+  fx_unknown: number
+  drafts: number
+  unsupported: number
+  stale_prices: number
+  archived_accounts: number
+  unconnected_accounts: number
+}
+
+export interface CapitalDashboard {
+  target_currency: string
+  as_of: string
+  total: string | null
+  complete: boolean
+  accounts: CapitalDashboardAccountEntry[]
+  shares_by_asset_kind: CapitalDashboardShare[]
+  shares_by_organization: CapitalDashboardShare[]
+  movements: CapitalDashboardMovement[]
+  completeness: CapitalCompleteness
+}
+
+// ---- Read-only connections (stage 4, step 6, S2.4) ---------------------------
+
+export type CapitalConnectionStatus =
+  | 'active'
+  | 'sync_error'
+  | 'token_expired'
+  | 'insufficient_scopes'
+  | 'discrepancy'
+  | 'revoked'
+
+export interface CapitalConnection {
+  id: number
+  account_id: number
+  provider: string
+  status: CapitalConnectionStatus
+  scopes: string[]
+  last_synced_at: string | null
+  last_error: string | null
+  created_at: string
+  revoked_at: string | null
+}
+
+export interface CapitalConnectionCreatePayload {
+  account_id: number
+  provider: string
+  token: string
+  scopes?: string[]
+}
+
+export interface CapitalConnectionSyncSummary {
+  connection_id: number
+  status: CapitalConnectionStatus
+  positions_added: number
+  versions_added: number
+  positions_unchanged: number
+}
+
+// ---- Reconciliation (stage 4, step 7, S2.3) ----------------------------------
+
+export type CapitalReconciliationStatus = 'match' | 'mismatch' | 'resolved'
+export type CapitalReconciliationResolution = 'statement' | 'current'
+
+export interface CapitalReconciliation {
+  id: number
+  account_id: number
+  position_id: number
+  expected: string
+  actual: string
+  status: CapitalReconciliationStatus
+  resolution: CapitalReconciliationResolution | null
+  note: string
+  source_code: string
+  created_at: string
+  resolved_at: string | null
+}

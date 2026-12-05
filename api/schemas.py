@@ -98,6 +98,171 @@ class TariffRuleRequest(BaseModel):
     snapshot_id: int = Field(ge=1)
 
 
+class AccountCreateRequest(BaseModel):
+    """Manual account creation (stage 4, S2.1). A duplicate identity is
+    rejected unless the user explicitly asks for a separate record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization: str = Field(default="", max_length=255)
+    kind: Literal["cash", "deposit", "brokerage", "metal", "crypto", "other"]
+    name: str = Field(min_length=1, max_length=255)
+    currency: str = Field(min_length=3, max_length=3)
+    note: str = Field(default="", max_length=1000)
+    allow_duplicate: bool = False
+
+
+class AccountArchiveRequest(BaseModel):
+    """Archiving requires an explicit confirmation (S2.1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+
+
+class PositionCreateRequest(BaseModel):
+    """Manual position entry (stage 4, S2.1). Decimals arrive as strings;
+    `price=None` means the valuation price is unknown — never a zero. A draft
+    is saved but excluded from aggregates."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_kind: Literal["currency", "deposit", "security", "metal", "crypto", "unsupported"]
+    asset_ref: str = Field(min_length=1, max_length=64)
+    unit: str = Field(min_length=1, max_length=32)
+    quantity: str = Field(min_length=1, max_length=64)
+    price: str | None = Field(default=None, max_length=64)
+    price_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    price_as_of: date | None = None
+    status: Literal["draft", "confirmed"] = "confirmed"
+    note: str = Field(default="", max_length=1000)
+
+
+class PositionCorrectionRequest(BaseModel):
+    """A correction appends a new version; the previous one stays in history."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: str = Field(min_length=1, max_length=64)
+    price: str | None = Field(default=None, max_length=64)
+    price_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    price_as_of: date | None = None
+    note: str = Field(default="", max_length=1000)
+
+
+class FxRateCreateRequest(BaseModel):
+    """A confirmed conversion rate entered by the owner (stage 4, S2.1);
+    only such rates are ever used for valuation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    base_currency: str = Field(min_length=3, max_length=3)
+    quote_currency: str = Field(min_length=3, max_length=3)
+    rate: str = Field(min_length=1, max_length=64)
+    as_of: date
+
+
+class ImportCreateRequest(BaseModel):
+    """Positions-file import (stage 4, S2.2): the CSV content plus an optional
+    column mapping (canonical name -> file header). Nothing is applied before
+    an explicit confirm."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: int = Field(ge=1)
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(min_length=1, max_length=1_000_000)
+    mapping: dict[str, str] = Field(default_factory=dict)
+
+
+class ImportConfirmRequest(BaseModel):
+    """`all` requires an error-free file; `valid_only` imports the valid
+    subset. Duplicates are skipped and reported, never merged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["all", "valid_only"]
+
+
+class FlowCreateRequest(BaseModel):
+    """A money flow of an account (stage 4, S2.3): an external deposit or
+    withdrawal. The amount arrives as a string and must be positive."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["deposit", "withdrawal"]
+    amount: str = Field(min_length=1, max_length=64)
+    currency: str = Field(min_length=3, max_length=3)
+    occurred_on: date
+    note: str = Field(default="", max_length=1000)
+
+
+class TransferLinkRequest(BaseModel):
+    """Explicitly link a withdrawal on one own account with a deposit on
+    another (double-counting exclusion). Ambiguous pairs are rejected,
+    never guessed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outflow_id: int = Field(ge=1)
+    inflow_id: int = Field(ge=1)
+    note: str = Field(default="", max_length=1000)
+
+
+class TransferCancelRequest(BaseModel):
+    """Cancelling a transfer keeps the record and requires an explicit
+    confirmation (append-only audit)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+
+
+class ConnectionCreateRequest(BaseModel):
+    """Read-only provider connection (stage 4, S2.4): the token is accepted
+    once, stored only as Fernet ciphertext and never returned. Scopes outside
+    the read-only set block the connect (400 TRADING_SCOPE_FORBIDDEN)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: int = Field(ge=1)
+    provider: str = Field(min_length=1, max_length=64)
+    token: str = Field(min_length=1, max_length=1000)
+    scopes: list[str] = Field(
+        default_factory=lambda: ["balances:read", "positions:read"]
+    )
+
+
+class ConnectionRevokeRequest(BaseModel):
+    """Revoking stops all updates and wipes the stored token; the record
+    stays. Requires an explicit confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+
+
+class ReconciliationCheckRequest(BaseModel):
+    """Reconciliation check (stage 4, S2.3): the statement value against the
+    recorded one. A mismatch stays visible until explicitly resolved."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    position_id: int = Field(ge=1)
+    expected_quantity: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=1000)
+
+
+class ReconciliationResolveRequest(BaseModel):
+    """Resolve a mismatch by choosing the truth version; `statement` applies
+    the expected value as a new correction version. No automatic resolution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    resolution: Literal["statement", "current"]
+    confirm: bool = False
+
+
 class ComparisonRequestBody(BaseModel):
     """Comparison request (stage 3, step 5): amount, horizon, RUB and the tax
     regime are shared by every instrument. Decimals arrive as strings —

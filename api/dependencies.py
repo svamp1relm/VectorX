@@ -13,11 +13,15 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
+from vectorx.accounts.connections import ConnectionsService, default_provider_registry
+from vectorx.accounts.service import AccountsService
 from vectorx.catalog.service import CatalogService
 from vectorx.environments import auth_required
 from vectorx.identity.errors import SessionInvalidError
 from vectorx.identity.models import Role, User
 from vectorx.identity.service import IdentityService
+from vectorx.security.secrets import SecretKeyError, cipher_from_env
+from vectorx.storage.postgres.account_repository import PostgresAccountsRepository
 from vectorx.storage.postgres.catalog_repository import PostgresCatalogRepository
 from vectorx.storage.postgres.identity_repository import PostgresIdentityRepository
 from vectorx.storage.postgres.repository import PostgresExperimentRepository
@@ -41,6 +45,23 @@ def get_identity_service(engine: Engine = Depends(get_engine)) -> IdentityServic
 
 def get_catalog_service(engine: Engine = Depends(get_engine)) -> CatalogService:
     return CatalogService(PostgresCatalogRepository(engine))
+
+
+def get_accounts_service(engine: Engine = Depends(get_engine)) -> AccountsService:
+    return AccountsService(PostgresAccountsRepository(engine))
+
+
+def get_connections_service(engine: Engine = Depends(get_engine)) -> ConnectionsService:
+    """Read-only connections (stage 4, S2.4). Without VECTORX_SECRET_KEY the
+    service is built without a cipher: reads work, `connect` answers 400
+    SECRET_KEY_NOT_CONFIGURED instead of storing an unencrypted token."""
+    try:
+        cipher = cipher_from_env()
+    except SecretKeyError:
+        cipher = None
+    return ConnectionsService(
+        PostgresAccountsRepository(engine), default_provider_registry(), cipher
+    )
 
 
 @dataclass(frozen=True, slots=True)
