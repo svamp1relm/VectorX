@@ -95,3 +95,28 @@ def test_running_same_seed_twice_gives_same_metrics_in_db(
 
     assert first.summary == second.summary
     assert [r.metrics for r in first.run_results] == [r.metrics for r in second.run_results]
+
+
+def test_jobs_run_due_requires_database_url(monkeypatch):
+    monkeypatch.delenv("VECTORX_DATABASE_URL", raising=False)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(["jobs", "run-due"])
+
+    assert exc_info.value.code != 0
+    assert "VECTORX_DATABASE_URL" in str(exc_info.value)
+
+
+def test_jobs_run_due_executes_periodic_jobs_and_is_idempotent(
+    clean_postgres_engine, monkeypatch, capsys
+):
+    monkeypatch.setenv("VECTORX_DATABASE_URL", str(clean_postgres_engine.url))
+
+    assert main(["jobs", "run-due"]) == 0
+    first = capsys.readouterr().out
+    assert "claimed: 2" in first
+    assert "done: 2" in first
+
+    assert main(["jobs", "run-due"]) == 0
+    second = capsys.readouterr().out
+    assert "claimed: 0" in second

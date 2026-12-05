@@ -10,6 +10,8 @@
 - `01-architecture.md` — модульный монолит, границы доменов, режимы auth.
 - `02-security-model.md` — пароли/токены/секреты, роли, rate limiting, audit,
   политика персональных данных, резервное копирование.
+- `03-background-jobs.md` — идемпотентные фоновые задания (проект и реализация).
+- `04-security-review.md` — внутренний security review.
 
 ## Что уже работает
 
@@ -18,10 +20,13 @@
   admin unscoped; legacy-строки без владельца скрыты от обычных пользователей.
 - Rate limiting `/auth/*`, audit log чувствительных действий.
 - Окружения `VECTORX_ENV` + `VECTORX_AUTH_REQUIRED`; локальный demo без auth не изменился.
-- `scripts/backup.sh` — резервное копирование с ротацией.
+- `scripts/backup.sh` — резервное копирование с ротацией; `scripts/restore-check.sh` —
+  автоматизированная проверка восстановления (+ CI job).
+- Фоновые задания `vectorx jobs run-due`: `audit_retention` (12 мес) и
+  `session_cleanup`, идемпотентные, без Redis/Kafka.
 
 ## Что открыто
 
 Mailer для восстановления доступа, CLI/SQL-процедура admin, административные
-эндпоинты audit, метрики/alerting/централизованные логи, проект фоновых обновлений
-(шаг 7), формальный security review и автоматизированная проверка restore (шаг 8).
+эндпоинты audit, метрики/alerting/централизованные логи, формальный внешний
+security review.

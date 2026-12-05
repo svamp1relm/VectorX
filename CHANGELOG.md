@@ -7,6 +7,18 @@
 
 ### Added
 
+- Этап 1, инкремент 3: идемпотентные фоновые задания (шаг 7, D-111/D-114) — домен
+  `src/vectorx/jobs/`, таблица `jobs` (миграция `c3e9d47a2b51`), захват
+  `FOR UPDATE SKIP LOCKED`, retry/backoff/failed, requeue зависших; типы
+  `audit_retention` (ретенция 12 мес) и `session_cleanup`; CLI `vectorx jobs run-due`
+  для внешнего планировщика. Redis/Kafka не добавляются.
+- Этап 1, инкремент 2: `scripts/restore-check.sh` — end-to-end проверка восстановления
+  БД из резервной копии (scratch-БД, сверка миграций и счётов строк, smoke-сценарий API);
+  CI job `restore-check`.
+- Проект идемпотентных фоновых обновлений `docs/stage-1/03-background-jobs.md` (D-111):
+  таблица `jobs` в PostgreSQL, внешний планировщик через CLI, без Redis/Kafka.
+- Внутренний security review этапа 1 `docs/stage-1/04-security-review.md`.
+- `docs/stage-2-plan.md` и пакет `docs/stage-2/` (ожидают утверждения пользователем).
 - Этап 1, инкремент 1: пользователи, bearer-сессии и восстановление доступа (`/auth/*`),
   PBKDF2-хэширование паролей, SHA-256 digest токенов, audit log чувствительных действий.
 - Изоляция данных: `owner_id` у экспериментов и батчей, owner-scope во всех read/write
@@ -17,6 +29,12 @@
   `audit_events`, `owner_id` у `experiments`/`experiment_batches`.
 - `scripts/backup.sh` — резервное копирование PostgreSQL с ротацией.
 - `docs/stage-1-plan.md` и пакет `docs/stage-1/`.
+
+### Changed
+
+- Отзыв всех сессий при смене пароля вынесен в явный метод контракта
+  `IdentityRepository.revoke_all_user_sessions` и вызывается из
+  `IdentityService.confirm_password_reset` (F-1 security review); поведение БД не изменилось.
 - CAGR и геометрический месячный эквивалент для historical с фактическим scored-периодом.
 - Необязательный `horizon_months` для календарных метрик Monte Carlo; без горизонта они остаются `null`.
 - Отображение итоговой доходности вместе с периодом в RU/EN-интерфейсе и поддержка старых результатов.

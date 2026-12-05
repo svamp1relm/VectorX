@@ -10,7 +10,9 @@ ML, multiprocessing, Nuxt или pandas как ядро. Отдельное ре
 дорожной карты (`docs/stage-1-plan.md`) вводит пользователей и сессии через
 `src/vectorx/identity/` + `api/routers/auth.py`; локальный demo-режим
 (`VECTORX_ENV=development`) остаётся без auth. Job queue, Redis и Kafka по-прежнему
-запрещены — фоновые обновления проектируются отдельным решением (шаг 7 плана этапа 1).
+запрещены — фоновые обновления реализованы отдельным решением (шаг 7 плана этапа 1):
+таблица `jobs` в PostgreSQL + CLI `vectorx jobs run-due` под внешним планировщиком
+(`docs/stage-1/03-background-jobs.md`).
 
 ## Архитектурные правила
 

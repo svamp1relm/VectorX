@@ -84,3 +84,38 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser E2E
         run: ./scripts/e2e.sh
+
+  restore-check:
+    name: restore-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install PostgreSQL server tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          pg_bin="$(dirname "$(find /usr/lib/postgresql -type f -name initdb | sort | head -n 1)")"
+          echo "$pg_bin" >> "$GITHUB_PATH"
+      - name: Install locked dependencies
+        run: uv sync --all-extras --locked
+      - name: Start ephemeral PostgreSQL and migrate
+        run: |
+          data_dir="$(mktemp -d)"
+          initdb -D "$data_dir" -U vectorx --auth=trust -E UTF8
+          pg_ctl -D "$data_dir" -o "-p 55433 -k $data_dir" -l "$data_dir/server.log" -w start
+          echo "PGDATA_DIR=$data_dir" >> "$GITHUB_ENV"
+          db_url="postgresql+psycopg://vectorx@localhost:55433/vectorx"
+          echo "VECTORX_DATABASE_URL=$db_url" >> "$GITHUB_ENV"
+          createdb -h localhost -p 55433 -U vectorx vectorx
+          VECTORX_DATABASE_URL="$db_url" uv run alembic upgrade head
+      - name: Backup-restore check
+        run: ./scripts/restore-check.sh
+      - name: Stop PostgreSQL
+        if: always()
+        run: pg_ctl -D "$PGDATA_DIR" stop -m fast

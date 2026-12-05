@@ -22,6 +22,13 @@ def _build_parser() -> argparse.ArgumentParser:
     run_parser = subparsers.add_parser("run", help="Run an experiment from a YAML spec")
     run_parser.add_argument("config", type=Path, help="Path to the experiment YAML file")
 
+    jobs_parser = subparsers.add_parser("jobs", help="Background maintenance jobs (stage 1, step 7)")
+    jobs_subparsers = jobs_parser.add_subparsers(dest="jobs_command", required=True)
+    run_due_parser = jobs_subparsers.add_parser(
+        "run-due", help="Run due background jobs once and exit (for cron/systemd timers)"
+    )
+    run_due_parser.add_argument("--limit", type=int, default=10, help="Max jobs per pass")
+
     return parser
 
 
@@ -76,10 +83,44 @@ def _run_command(config_path: Path) -> int:
     return 0
 
 
+def _jobs_run_due_command(limit: int) -> int:
+    db_url = _require_database_url()
+
+    try:
+        from sqlalchemy import create_engine
+
+        from vectorx.jobs.handlers import build_default_runner
+        from vectorx.storage.postgres.job_repository import PostgresJobRepository
+    except ImportError as exc:
+        print(
+            "PostgreSQL support is not installed. Install it with: "
+            "pip install -e '.[postgres]'",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+
+    engine = create_engine(db_url)
+    try:
+        summary = build_default_runner(PostgresJobRepository(engine)).run_due(limit=limit)
+    finally:
+        engine.dispose()
+
+    print(f"claimed: {summary.claimed}")
+    print(f"done: {summary.done}")
+    print(f"retried: {summary.retried}")
+    print(f"failed: {summary.failed}")
+    for error in summary.errors:
+        print(f"error: {error}")
+
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     if args.command == "run":
         return _run_command(args.config)
+    if args.command == "jobs" and args.jobs_command == "run-due":
+        return _jobs_run_due_command(args.limit)
 
     raise SystemExit(f"unknown command: {args.command}")

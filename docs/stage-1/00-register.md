@@ -17,6 +17,10 @@
 | D-108 | Rate limiting — in-process sliding window на `/auth/*`; распределённый лимитер не нужен для монолита. | 2026-12-05 |
 | D-109 | Reset-токен возвращается в HTTP-ответе вне `production` до появления mailer (шаг 6). | 2026-12-05 |
 | D-110 | Сгенерированный оркестратором каркас (auth/env/migrations/rate_limit и др., ~2 300 строк) отклонён и удалён: конфликтовал с Alembic, содержал ошибки и не следовал идиомам проекта. | 2026-12-05 |
+| D-111 | Фоновые задания — таблица `jobs` в PostgreSQL + внешний планировщик (cron/systemd) через CLI `vectorx jobs run-due`; Redis/Kafka не добавляются. Проект: `docs/stage-1/03-background-jobs.md`. Закрывает Q-104. | 2026-12-05 |
+| D-112 | Проверка восстановления автоматизирована: `scripts/restore-check.sh` + CI job `restore-check` на эфемерном PostgreSQL. | 2026-12-05 |
+| D-113 | Отзыв всех сессий при смене пароля вынесен в явный метод контракта `IdentityRepository.revoke_all_user_sessions` и вызывается доменным сервисом (F-1 из `04-security-review.md`). Поведение БД не изменилось. | 2026-12-05 |
+| D-114 | Проект фоновых заданий утверждён пользователем и реализован (инкремент 3): домен `src/vectorx/jobs/`, адаптер `job_repository.py`, миграция `c3e9d47a2b51`, CLI `vectorx jobs run-due`. Типы этапа 1: `audit_retention` (ежесуточно), `session_cleanup` (ежечасно). | 2026-12-05 |
 
 ## Открытые вопросы
 
@@ -25,7 +29,7 @@
 | Q-101 | Создание первого admin-пользователя: CLI-команда или seed-миграция? Сейчас — SQL вручную (`02-security-model.md`). | `needs_decision` |
 | Q-102 | Mailer для восстановления доступа в `production`: провайдер и ограничения. | `needs_decision` |
 | Q-103 | Политика срока жизни сессий и reset-токенов для production (сейчас 24 ч / 60 мин). | `needs_decision` |
-| Q-104 | Формат фоновых заданий шага 7 (таблица заданий в PostgreSQL — кандидат). | `needs_decision` |
+| Q-104 | Формат фоновых заданий шага 7. | `resolved` — D-111 |
 
 ## Статусы шагов
 
@@ -36,9 +40,9 @@
 | 3 | Ownership, роли, изоляция данных | `review` |
 | 4 | Секреты, rate limiting, audit log, политика ПДн | `review` |
 | 5 | Окружения и миграции | `review` |
-| 6 | Резервное копирование (`scripts/backup.sh`); restore/логи/метрики/alerting/mailer открыты | `draft` |
-| 7 | Фоновые обновления — проект не начат | `draft` |
-| 8 | Тесты изоляции выполнены; формальный security review и проверка restore открыты | `draft` |
+| 6 | Резервное копирование (`scripts/backup.sh`) + автоматизированная проверка restore (`scripts/restore-check.sh`, CI); логи/метрики/alerting/mailer открыты | `review` |
+| 7 | Фоновые обновления реализованы по `03-background-jobs.md` (D-114): `src/vectorx/jobs/`, миграция `c3e9d47a2b51`, CLI `run-due` | `review` |
+| 8 | Тесты изоляции + внутренний security review (`04-security-review.md`) + проверка restore + идемпотентность повторного запуска фоновых заданий подтверждены; внешний review открыт | `review` |
 
 `review` — самопроверка исполнителя с зелёными проверками (`pytest`, `ruff`, `npm test/build`).
 `approved` появляется только после проверки пользователя.

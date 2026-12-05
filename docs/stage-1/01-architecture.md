@@ -51,3 +51,10 @@
 | `test` | — | Как development |
 | `staging`/`production` | — | Bearer обязателен; 401 анониму |
 | любое | `true`/`false` | Явный override (тесты, контролируемый rollout) |
+
+## Фоновые задания
+
+Идемпотентные фоновые обновления (шаг 7, реализовано в инкременте 3) —
+`docs/stage-1/03-background-jobs.md`: домен `src/vectorx/jobs/`, таблица `jobs` в
+PostgreSQL, запуск внешним планировщиком через CLI `vectorx jobs run-due`.
+HTTP-эндпоинтов у заданий нет.
