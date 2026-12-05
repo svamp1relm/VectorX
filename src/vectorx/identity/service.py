@@ -128,6 +128,7 @@ class IdentityService:
             self._audit(None, AUDIT_RESET_CONFIRM, False, "invalid token", ip_address)
             raise ResetTokenInvalidError("reset token is invalid or expired")
         self._repository.update_password(reset.user_id, hash_password(new_password))
+        self._repository.revoke_all_user_sessions(reset.user_id)
         self._repository.mark_password_reset_used(reset.id)
         self._audit(reset.user_id, AUDIT_RESET_CONFIRM, True, "", ip_address)
 

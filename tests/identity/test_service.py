@@ -85,6 +85,18 @@ class InMemoryIdentityRepository:
                     revoked_at=self._now(),
                 )
 
+    def revoke_all_user_sessions(self, user_id: int) -> None:
+        for key, session in self._sessions.items():
+            if session.user_id == user_id:
+                self._sessions[key] = Session(
+                    id=session.id,
+                    user_id=session.user_id,
+                    token_hash=session.token_hash,
+                    created_at=session.created_at,
+                    expires_at=session.expires_at,
+                    revoked_at=self._now(),
+                )
+
     def create_password_reset(
         self, user_id: int, token_hash: str, ttl_minutes: int
     ) -> PasswordReset:

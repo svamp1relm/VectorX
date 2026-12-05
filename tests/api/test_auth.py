@@ -118,6 +118,21 @@ def test_password_reset_unknown_email_does_not_leak(client):
     assert "reset_token" not in response.json()
 
 
+def test_password_reset_revokes_existing_sessions(client):
+    _register(client, "user@example.com")
+    old_token = _login(client, "user@example.com")
+
+    requested = client.post("/auth/password-reset/request", json={"email": "user@example.com"})
+    token = requested.json()["reset_token"]
+    client.post(
+        "/auth/password-reset/confirm",
+        json={"token": token, "new_password": "newpassword456"},
+    )
+
+    me = client.get("/auth/me", headers=_auth(old_token))
+    assert me.status_code == 401
+
+
 def test_login_rate_limited(client, monkeypatch):
     monkeypatch.setattr(auth_router, "_login_limiter", RateLimiter(limit=2, window_seconds=60))
     _register(client, "user@example.com")

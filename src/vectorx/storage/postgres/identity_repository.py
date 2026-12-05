@@ -97,7 +97,6 @@ class PostgresIdentityRepository:
             if row is None:
                 return
             row.password_hash = password_hash
-            session.execute(delete(SessionRow).where(SessionRow.user_id == user_id))
             session.commit()
 
     def create_session(self, user_id: int, token_hash: str, ttl_hours: int) -> Session:
@@ -126,6 +125,11 @@ class PostgresIdentityRepository:
             if row is None or row.revoked_at is not None:
                 return
             row.revoked_at = datetime.now(UTC)
+            session.commit()
+
+    def revoke_all_user_sessions(self, user_id: int) -> None:
+        with OrmSession(self._engine) as session:
+            session.execute(delete(SessionRow).where(SessionRow.user_id == user_id))
             session.commit()
 
     def create_password_reset(
