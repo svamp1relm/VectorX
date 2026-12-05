@@ -96,6 +96,60 @@ Batch/sweep принимает `hypothesis`, optional `notes`, `base` и `grid` 
 
 Analysis/bootstrap имеют work budget; превышение возвращает 400 до ресэмплинга.
 
+## Catalog (этап 2)
+
+Контур данных: снимки источников с provenance, версионированные условия и правила.
+Десятичные значения — строки (ADR-NEXT-04); отсутствующее значение — `null` с
+машинной причиной в `reason`, ноль не подставляется. Read model не отдаёт
+устаревшие/карантинные данные как актуальные: `status` (`ok | partial | stale |
+quarantined`) + `reason` вместо `value`. В auth-режиме снимки и пользовательские
+условия изолированы владельцем (чужое = 404).
+
+- `GET /catalog/sources` — реестр источников и admission.
+- `POST /catalog/snapshots` — импорт снимка `{source_code, content, description?}`,
+  201; идемпотентен по content hash. Доменные ошибки — 400 с `reason`
+  (`SOURCE_NOT_ADMITTED`, `ASK_BID_REVERSED`, `DOCUMENT_INCOMPLETE`, …).
+- `GET /catalog/snapshots`, `GET /catalog/snapshots/{id}` — список и детали
+  (включая `field_values`); 404 для чужого/отсутствующего.
+- `POST /catalog/snapshots/{id}/quarantine` — `{reason}`, ручной карантин.
+- `GET /catalog/deposit-terms?on_date=`, `GET /catalog/metal-terms?on_date=`,
+  `GET /catalog/ofz-terms?on_date=` — текущие версии условий как `DataPoint`.
+- `GET /catalog/quotes?price_kind=actual|scenario|reference` — котировки;
+  `reference` (учётные цены CBR) никогда не подменяет ask/bid провайдера.
+- `GET /catalog/accounts` — счета-заготовки (контур капитала — этап 4).
+- `GET /catalog/key-rate` — версионированный ряд ключевой ставки (SRC-007).
+- `GET /catalog/tax-rules?kind=&jurisdiction=&on_date=` — правило по дате расчёта;
+  `rule: null` + `reason: TAX_UNKNOWN`, если действующей версии нет.
+- `POST /catalog/tax-rules`, `POST /catalog/tariff-rules` — новая версия правила
+  (старые версии не переписываются).
+- `GET /catalog/tariff-rules?subject_kind=&subject_ref=&on_date=`.
+- `GET /catalog/calendar/{calendar_id}` — действующий календарь из последних
+  ok-снимков; неизвестный день не переносится неявно.
+
+## Compare (этап 3)
+
+Сравнение инструментов и детерминированный рейтинг
+(`docs/stage-0/01-rating-policy.md`). Порядок и все числа вычисляет backend по
+неокруглённым значениям; frontend только отображает. Каждая строка содержит
+полное объяснение: условия, `method_id`/`method_version`, состав расходов,
+допущения, риски, provenance (`as_of`/`received_at`/`snapshot_version`) и время
+обновления. Строки без обязательных входов не ранжируются и не исчезают молча —
+они попадают в блок `insufficient` с машинной причиной.
+
+- `POST /compare` — тело `{amount, start_date, end_date, kinds?,
+  inflation_rate?, inflation_kind?, metric?}`. Десятичные значения — строки;
+  `inflation_rate` без `inflation_kind` (`actual | forecast`) — 422. Ответ:
+  `{request, metric, ranked, insufficient}`; `rank` — 1-based место.
+  Номинальная (`net_return`) и реальная (`real_return`) доходности — раздельные
+  поля; неизвестная инфляция обнуляет только реальную (`INFLATION_UNKNOWN`),
+  неизвестный налог — чистый результат (`TAX_UNKNOWN`). Доменные ошибки — 400
+  с `reason` (`INVALID_AMOUNT`, `INVALID_PERIOD`).
+- `POST /compare/early-exit` — what-if досрочного выхода (S1.3) по явно
+  введённым сценарным входам: `{kind, tax_amount?, fee_amount?, …}`.
+  Сценарная цена не является фактической, сделка не исполняется; отсутствующие
+  обязательные входы возвращаются как `status: "error"` с
+  `FIELD_REQUIRED`/`TAX_UNKNOWN` — нули не подставляются.
+
 ## Ограничения доступа
 
 Auth и WebSocket отсутствуют по local research design. Не публикуйте API напрямую в сеть. PostgreSQL

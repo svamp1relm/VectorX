@@ -811,3 +811,46 @@ canvas {
     transition: none;
   }
 }
+
+.comparison-table tbody tr {
+  cursor: default;
+}
+
+.explanation-row td {
+  padding: 4px 11px 14px;
+}
+
+.explanation-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px 32px;
+}
+
+.explanation-body h3 {
+  margin: 8px 0 4px;
+  font-size: 0.95rem;
+}
+
+.scenario-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.reason-text {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.error-text {
+  color: var(--danger);
+}
+
+.insufficient-list li {
+  margin: 6px 0;
+}

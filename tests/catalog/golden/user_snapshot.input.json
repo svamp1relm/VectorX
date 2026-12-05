@@ -1,0 +1,62 @@
+{
+  "document": {
+    "url": "https://bank-a.example/deposits/terms-2026-01.pdf",
+    "date": "2026-01-15",
+    "version": "2026.01"
+  },
+  "as_of": "2026-01-15",
+  "deposit_terms": [
+    {
+      "bank": "Bank A",
+      "product": "Savings 12M",
+      "currency": "RUB",
+      "annual_rate": "0.15",
+      "year_basis": 365,
+      "capitalization": {"frequency": "monthly", "event_order": "accrue_first"},
+      "insurance_status": "insured",
+      "valid_from": "2026-01-15",
+      "valid_to": "2027-01-15"
+    }
+  ],
+  "metal_terms": [
+    {
+      "provider": "Provider M",
+      "metal": "XAU",
+      "unit": "gram",
+      "asset_form": "oms",
+      "ask": "8100.00",
+      "bid": "7900.00",
+      "currency": "RUB",
+      "valid_from": "2026-01-15"
+    }
+  ],
+  "quotes": [
+    {
+      "isin": "RU000A100000",
+      "price_kind": "actual",
+      "price": "99.5",
+      "currency": "RUB",
+      "as_of": "2026-01-15"
+    }
+  ],
+  "ofz_terms": [
+    {
+      "isin": "RU000A100000",
+      "name": "OFZ-PD 29001",
+      "face_value": "1000",
+      "currency": "RUB",
+      "issue_date": "2020-01-29",
+      "maturity_date": "2032-01-21",
+      "redemption_amount": "1000",
+      "coupon_schedule": [
+        {"date": "2026-01-21", "amount": "31.78"},
+        {"date": "2026-07-22", "amount": "31.78"}
+      ],
+      "amortization_schedule": [],
+      "valid_from": "2026-01-15"
+    }
+  ],
+  "accounts": [
+    {"kind": "broker", "name": "Broker A main", "currency": "RUB"}
+  ]
+}

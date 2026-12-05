@@ -13,10 +13,12 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
+from vectorx.catalog.service import CatalogService
 from vectorx.environments import auth_required
 from vectorx.identity.errors import SessionInvalidError
 from vectorx.identity.models import Role, User
 from vectorx.identity.service import IdentityService
+from vectorx.storage.postgres.catalog_repository import PostgresCatalogRepository
 from vectorx.storage.postgres.identity_repository import PostgresIdentityRepository
 from vectorx.storage.postgres.repository import PostgresExperimentRepository
 
@@ -35,6 +37,10 @@ def get_repository(engine: Engine = Depends(get_engine)) -> PostgresExperimentRe
 
 def get_identity_service(engine: Engine = Depends(get_engine)) -> IdentityService:
     return IdentityService(PostgresIdentityRepository(engine))
+
+
+def get_catalog_service(engine: Engine = Depends(get_engine)) -> CatalogService:
+    return CatalogService(PostgresCatalogRepository(engine))
 
 
 @dataclass(frozen=True, slots=True)

@@ -86,11 +86,15 @@ def postgres_engine(postgres_url: str) -> Engine:
 
 @pytest.fixture
 def clean_postgres_engine(postgres_engine: Engine) -> Engine:
-    """Truncate all tables before each test so tests don't see each other's rows."""
+    """Truncate all tables before each test so tests don't see each other's rows.
+    `data_sources` keeps its migration seed (the stage-0 source registry)."""
     with postgres_engine.begin() as conn:
         conn.exec_driver_sql(
             "TRUNCATE TABLE runs, experiments, experiment_batches, jobs, "
-            "sessions, password_reset_tokens, audit_events, users "
+            "sessions, password_reset_tokens, audit_events, users, "
+            "field_values, calendar_days, tariff_rules, tax_rules, quotes, "
+            "metal_terms, ofz_events, ofz_terms, deposit_terms, accounts, "
+            "instruments, brokers, banks, snapshots, source_documents "
             "RESTART IDENTITY CASCADE"
         )
     return postgres_engine

@@ -8,6 +8,21 @@ import type {
   BatchSummary,
   BlockBootstrapRequest,
   BlockBootstrapResult,
+  CatalogAccount,
+  CatalogCalendarDay,
+  CatalogDataPoint,
+  CatalogDepositTerms,
+  CatalogKeyRateSeries,
+  CatalogMetalTerms,
+  CatalogOfzTerms,
+  CatalogQuote,
+  CatalogSnapshot,
+  CatalogSource,
+  CatalogTaxRuleResponse,
+  ComparisonRequestPayload,
+  ComparisonResponse,
+  EarlyExitRequestPayload,
+  EarlyExitResponse,
   EquityPoint,
   ExperimentDetail,
   ExperimentSummaryItem,
@@ -133,4 +148,85 @@ export function getBlockBootstrap(
 
 export function exportUrl(id: number, format: 'json' | 'markdown'): string {
   return `${API_BASE}/experiments/${id}/export?format=${format}`
+}
+
+// --- Catalog contour (stage 2) ----------------------------------------------
+
+export function listCatalogSources(): Promise<CatalogSource[]> {
+  return getJson<CatalogSource[]>('/catalog/sources')
+}
+
+export function importCatalogSnapshot(payload: {
+  source_code: string
+  content: string
+  description?: string
+}): Promise<CatalogSnapshot> {
+  return postJson<CatalogSnapshot>('/catalog/snapshots', payload)
+}
+
+export function listCatalogSnapshots(): Promise<CatalogSnapshot[]> {
+  return getJson<CatalogSnapshot[]>('/catalog/snapshots')
+}
+
+export function getCatalogSnapshot(id: number): Promise<CatalogSnapshot> {
+  return getJson<CatalogSnapshot>(`/catalog/snapshots/${id}`)
+}
+
+export function listCatalogDepositTerms(
+  onDate?: string,
+): Promise<CatalogDataPoint<CatalogDepositTerms>[]> {
+  const query = onDate ? `?on_date=${onDate}` : ''
+  return getJson<CatalogDataPoint<CatalogDepositTerms>[]>(`/catalog/deposit-terms${query}`)
+}
+
+export function listCatalogMetalTerms(
+  onDate?: string,
+): Promise<CatalogDataPoint<CatalogMetalTerms>[]> {
+  const query = onDate ? `?on_date=${onDate}` : ''
+  return getJson<CatalogDataPoint<CatalogMetalTerms>[]>(`/catalog/metal-terms${query}`)
+}
+
+export function listCatalogOfzTerms(
+  onDate?: string,
+): Promise<CatalogDataPoint<CatalogOfzTerms>[]> {
+  const query = onDate ? `?on_date=${onDate}` : ''
+  return getJson<CatalogDataPoint<CatalogOfzTerms>[]>(`/catalog/ofz-terms${query}`)
+}
+
+export function listCatalogQuotes(
+  priceKind?: 'actual' | 'scenario' | 'reference',
+): Promise<CatalogDataPoint<CatalogQuote>[]> {
+  const query = priceKind ? `?price_kind=${priceKind}` : ''
+  return getJson<CatalogDataPoint<CatalogQuote>[]>(`/catalog/quotes${query}`)
+}
+
+export function listCatalogAccounts(): Promise<CatalogAccount[]> {
+  return getJson<CatalogAccount[]>('/catalog/accounts')
+}
+
+export function getCatalogKeyRate(): Promise<CatalogKeyRateSeries> {
+  return getJson<CatalogKeyRateSeries>('/catalog/key-rate')
+}
+
+export function getCatalogTaxRule(
+  kind: string,
+  jurisdiction: string,
+  onDate: string,
+): Promise<CatalogTaxRuleResponse> {
+  const query = new URLSearchParams({ kind, jurisdiction, on_date: onDate })
+  return getJson<CatalogTaxRuleResponse>(`/catalog/tax-rules?${query}`)
+}
+
+export function getCatalogCalendar(calendarId: string): Promise<CatalogCalendarDay[]> {
+  return getJson<CatalogCalendarDay[]>(`/catalog/calendar/${calendarId}`)
+}
+
+export function compareInstruments(
+  payload: ComparisonRequestPayload,
+): Promise<ComparisonResponse> {
+  return postJson<ComparisonResponse>('/compare', payload)
+}
+
+export function earlyExitScenario(payload: EarlyExitRequestPayload): Promise<EarlyExitResponse> {
+  return postJson<EarlyExitResponse>('/compare/early-exit', payload)
 }

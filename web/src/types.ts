@@ -370,3 +370,262 @@ export interface BlockBootstrapResult {
   cost_basis?: 'gross_r' | 'net_r'
   confidence_interval: ConfidenceInterval
 }
+
+// --- Catalog contour (stage 2), mirrors api/routers/catalog.py -------------
+// Decimals are serialized as strings (ADR-NEXT-04); `null` + a machine
+// reason represents an unavailable value, never a substituted zero.
+
+export type CatalogDataStatus = 'ok' | 'partial' | 'stale' | 'quarantined'
+
+export interface CatalogProvenance {
+  source_code: string
+  as_of: string
+  received_at: string
+  snapshot_version: string
+  normalization_version: string
+}
+
+export interface CatalogDataPoint<T> {
+  value: T | null
+  status: CatalogDataStatus
+  reason: string | null
+  provenance: CatalogProvenance | null
+}
+
+export interface CatalogSource {
+  id: number
+  code: string
+  name: string
+  admission: Record<string, unknown> | null
+  created_at: string
+}
+
+export interface CatalogFieldValue {
+  id: number
+  entity_kind: string
+  entity_ref: string
+  field_code: string
+  value_numeric: string | null
+  value_text: string | null
+  value_date: string | null
+  currency: string | null
+  status: CatalogDataStatus
+  status_reason: string | null
+}
+
+export interface CatalogSnapshot {
+  id: number
+  source_id: number
+  document_id: number | null
+  content_hash: string
+  as_of: string
+  received_at: string
+  status: 'ok' | 'quarantined'
+  status_reason: string | null
+  normalization_version: string
+  created_at: string
+  field_values?: CatalogFieldValue[]
+}
+
+export interface CatalogDepositTerms {
+  id: number
+  bank_id: number
+  product_name: string
+  currency: string
+  annual_rate: string | null
+  year_basis: number | null
+  capitalization: Record<string, unknown> | null
+  early_redemption_terms: Record<string, unknown> | null
+  insurance_status: 'insured' | 'not_insured' | 'unknown'
+  valid_from: string
+  valid_to: string | null
+  version: number
+  snapshot_id: number
+}
+
+export interface CatalogMetalTerms {
+  id: number
+  provider_name: string
+  metal: string
+  unit: string
+  asset_form: 'oms' | 'bar' | 'coin' | 'cfa'
+  ask: string | null
+  bid: string | null
+  currency: string
+  valid_from: string
+  valid_to: string | null
+  version: number
+  snapshot_id: number
+}
+
+export interface CatalogOfzCashFlow {
+  date: string
+  amount: string
+}
+
+export interface CatalogOfzTerms {
+  id: number
+  instrument_id: number
+  face_value: string | null
+  currency: string
+  issue_date: string
+  maturity_date: string
+  redemption_amount: string | null
+  coupon_schedule: CatalogOfzCashFlow[]
+  amortization_schedule: CatalogOfzCashFlow[]
+  valid_from: string
+  valid_to: string | null
+  version: number
+  snapshot_id: number
+}
+
+export interface CatalogQuote {
+  id: number
+  instrument_id: number | null
+  metal: string | null
+  unit: string | null
+  price_kind: 'actual' | 'scenario' | 'reference'
+  price: string
+  currency: string
+  as_of: string
+  snapshot_id: number
+}
+
+export interface CatalogAccount {
+  id: number
+  kind: string
+  name: string
+  currency: string
+  created_at: string
+}
+
+export interface CatalogKeyRateSeries {
+  series: { date: string; rate: string }[]
+}
+
+export interface CatalogTaxRule {
+  id: number
+  kind: string
+  jurisdiction: string
+  rule_version: string
+  valid_from: string
+  valid_to: string | null
+  payload: Record<string, unknown>
+  snapshot_id: number
+}
+
+export interface CatalogTaxRuleResponse {
+  rule: CatalogTaxRule | null
+  reason: string | null
+}
+
+export interface CatalogTariffRule {
+  id: number
+  subject_kind: string
+  subject_ref: string
+  rule_version: string
+  valid_from: string
+  valid_to: string | null
+  payload: Record<string, unknown>
+  snapshot_id: number
+}
+
+export interface CatalogTariffRuleResponse {
+  rule: CatalogTariffRule | null
+  reason: string | null
+}
+
+export interface CatalogCalendarDay {
+  day: string
+  kind: 'workday' | 'weekend' | 'holiday'
+}
+
+export type ComparisonInstrumentKind = 'deposit' | 'ofz' | 'metal'
+export type ComparisonInflationKind = 'actual' | 'forecast'
+export type ComparisonMetric = 'net_return' | 'net_result' | 'ytm'
+export type ComparisonStatus = 'ok' | 'unavailable' | 'error'
+
+export interface ComparisonRequestPayload {
+  amount: string
+  start_date: string
+  end_date: string
+  kinds?: ComparisonInstrumentKind[]
+  inflation_rate?: string | null
+  inflation_kind?: ComparisonInflationKind | null
+  metric?: ComparisonMetric
+}
+
+export interface ComparisonCostBreakdown {
+  fees: string | null
+  tax: string | null
+  spread: string | null
+  total: string | null
+}
+
+export interface ComparisonExplanation {
+  conditions: Record<string, string>
+  method_id: string | null
+  method_version: string | null
+  costs: ComparisonCostBreakdown | null
+  assumptions: string[]
+  risks: string[]
+  provenance: CatalogProvenance | null
+  provenance_complete: boolean
+  tax_rule_version: string | null
+  updated_at: string | null
+}
+
+export interface ComparisonRow {
+  rank: number | null
+  instrument_key: string
+  kind: ComparisonInstrumentKind
+  title: string
+  status: ComparisonStatus
+  reasons: string[]
+  horizon_days: number
+  scenario: boolean
+  values: Record<string, string | null>
+  guaranteed: Record<string, string | null>
+  inflation_kind: ComparisonInflationKind | null
+  explanation: ComparisonExplanation
+}
+
+export interface ComparisonResponse {
+  request: {
+    amount: string
+    currency: string
+    start_date: string
+    end_date: string
+    kinds: string[]
+    inflation_rate: string | null
+    inflation_kind: ComparisonInflationKind | null
+  }
+  metric: ComparisonMetric
+  ranked: ComparisonRow[]
+  insufficient: ComparisonRow[]
+}
+
+export interface EarlyExitRequestPayload {
+  kind: ComparisonInstrumentKind
+  tax_amount?: string | null
+  fee_amount?: string | null
+  principal?: string | null
+  early_redemption_amount?: string | null
+  quantity?: string | null
+  remaining_face?: string | null
+  scenario_clean_price_percent?: string | null
+  scenario_accrued_per_unit?: string | null
+  initial_outflow?: string | null
+  buy_ask?: string | null
+  scenario_bid?: string | null
+}
+
+export interface EarlyExitResponse {
+  scenario: boolean
+  method_id: string
+  method_version: string
+  status: ComparisonStatus
+  reason: string | null
+  field: string | null
+  values: Record<string, string | null>
+}

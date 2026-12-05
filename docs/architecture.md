@@ -40,6 +40,16 @@ YAML / HTTP spec
 - `src/vectorx/marketdata/` — CSV snapshots, OHLCV validation, slicing, content hashes.
 - `src/vectorx/identity/` — пользователи, сессии, восстановление доступа, audit (этап 1);
   контракт хранилища — `IdentityRepository`, реализация в `storage/postgres/`.
+- `src/vectorx/catalog/` — контур данных (этап 2): версионированные условия инструментов,
+  снимки источников с provenance, детерминированная нормализация, статусы качества,
+  версионированные налоговые/тарифные правила; контракт — `CatalogRepository`,
+  реализация в `storage/postgres/catalog_repository.py`. Decimal-контракт ADR-NEXT-04.
+- `src/vectorx/calculation/` — расчётный контур (этап 3): контракт результата
+  (`ok | unavailable | error` + машинная причина), версионированные методики
+  MTH-CORE/DEP/OFZ/MET, сравнение инструментов и детерминированный рейтинг
+  (`rating.py`) по `docs/stage-0/01-rating-policy.md`; объяснение каждой строки
+  (условия, расходы, допущения, риски, provenance). Только Decimal, без
+  FastAPI/SQLAlchemy.
 - `src/vectorx/security/` — Fernet-шифрование секретов покоя, sliding-window rate limiter (этап 1).
 - `src/vectorx/environments.py` — development/test/staging/production и режим auth (этап 1).
 - `src/vectorx/strategy/` — Strategy Protocol, MA, Breakout, Buy&Hold, Random Entry.
@@ -57,7 +67,11 @@ YAML / HTTP spec
 
 - `api/routers/experiments.py` — CRUD, runs/equity, analysis, comparison, export;
 - `api/routers/batches.py` — batches и sweep;
-- `api/routers/robustness.py` — OOS, sensitivity, walk-forward, block bootstrap.
+- `api/routers/robustness.py` — OOS, sensitivity, walk-forward, block bootstrap;
+- `api/routers/catalog.py` — контур данных этапа 2: owner-scoped снимки, условия,
+  котировки, правила, календарь;
+- `api/routers/compare.py` — сравнение инструментов этапа 3: `POST /compare`
+  (порядок вычисляет backend) и `POST /compare/early-exit` (what-if сценарий).
 
 `api/data_paths.py` проверяет принадлежность CSV к `VECTORX_DATA_ROOT`; библиотечный CSV API остаётся
 generic и не зависит от HTTP.

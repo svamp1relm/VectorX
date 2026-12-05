@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import BatchDetail from './components/BatchDetail.vue'
 import BatchesList from './components/BatchesList.vue'
+import ComparisonView from './components/ComparisonView.vue'
 import ExperimentDetail from './components/ExperimentDetail.vue'
 import ExperimentsList from './components/ExperimentsList.vue'
 import GlossaryView from './components/GlossaryView.vue'
@@ -9,7 +10,7 @@ import OutOfSampleView from './components/OutOfSampleView.vue'
 import RobustnessView from './components/RobustnessView.vue'
 import { usePreferences } from './preferences'
 
-type View = 'experiments' | 'batches' | 'guide'
+type View = 'experiments' | 'batches' | 'compare' | 'guide'
 type ResearchCheck = 'oos' | 'robustness' | null
 
 const view = ref<View>('experiments')
@@ -33,6 +34,11 @@ function showExperiments() {
 
 function showBatches() {
   view.value = 'batches'
+  resetSelection()
+}
+
+function showCompare() {
+  view.value = 'compare'
   resetSelection()
 }
 
@@ -70,6 +76,9 @@ function openCheck(check: Exclude<ResearchCheck, null>, name: string) {
           </button>
           <button type="button" :aria-pressed="view === 'batches'" :class="{ active: view === 'batches' }" @click="showBatches">
             {{ t('batches.title') }}
+          </button>
+          <button type="button" :aria-pressed="view === 'compare'" :class="{ active: view === 'compare' }" @click="showCompare">
+            {{ t('compare.title') }}
           </button>
           <button type="button" :aria-pressed="view === 'guide'" :class="{ active: view === 'guide' }" @click="showGuide">
             {{ t('guide.title') }}
@@ -160,6 +169,7 @@ function openCheck(check: Exclude<ResearchCheck, null>, name: string) {
         "
       />
     </template>
+    <ComparisonView v-else-if="view === 'compare'" />
     <GlossaryView v-else />
   </main>
 </template>
