@@ -25,6 +25,8 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 
+from vectorx.research.catalog import validate_strategy_version
+
 
 class ExperimentModelSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -67,14 +69,28 @@ class MonteCarloExperimentSpec(BaseModel):
 
 
 class HistoricalDataSpec(BaseModel):
-    """Only a CSV `DataSource` exists so far (Фаза 12); `source` is fixed."""
+    """CSV path (legacy/local) or a user-owned stored market-data snapshot."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
-    source: Literal["csv"] = "csv"
-    path: str
+    source: Literal["csv", "snapshot"] = "csv"
+    path: str | None = None
     symbol: str
     timeframe: str
+    snapshot_id: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _validate_source_fields(self) -> "HistoricalDataSpec":
+        if self.source == "csv":
+            if self.path is None:
+                raise ValueError("path is required when data.source is csv")
+            if self.snapshot_id is not None:
+                raise ValueError("snapshot_id must not be set when data.source is csv")
+        elif self.snapshot_id is None:
+            raise ValueError("snapshot_id is required when data.source is snapshot")
+        elif self.path is not None:
+            raise ValueError("path must not be set when data.source is snapshot")
+        return self
 
 
 class MovingAverageCrossoverStrategySpec(BaseModel):
@@ -84,6 +100,7 @@ class MovingAverageCrossoverStrategySpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal["moving_average_crossover"] = "moving_average_crossover"
+    version: int = Field(default=1, ge=1)
     fast_period: int = Field(gt=0)
     slow_period: int = Field(gt=0)
     stop_loss_pct: float = Field(gt=0.0, le=1.0)
@@ -103,6 +120,7 @@ class BuyAndHoldStrategySpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal["buy_and_hold"]
+    version: int = Field(default=1, ge=1)
     stop_loss_pct: float = Field(gt=0.0, le=1.0)
 
 
@@ -112,6 +130,7 @@ class RandomEntryStrategySpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal["random_entry"]
+    version: int = Field(default=1, ge=1)
     stop_loss_pct: float = Field(gt=0.0, le=1.0)
     entry_probability: float = Field(default=0.1, gt=0.0, le=1.0)
     exit_probability: float = Field(default=0.1, gt=0.0, le=1.0)
@@ -123,6 +142,7 @@ class BreakoutStrategySpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal["breakout"]
+    version: int = Field(default=1, ge=1)
     entry_lookback: int = Field(gt=0)
     exit_lookback: int = Field(gt=0)
     stop_loss_pct: float = Field(gt=0.0, le=1.0)
@@ -158,6 +178,11 @@ class HistoricalBacktestExperimentSpec(BaseModel):
     strategy: HistoricalStrategySpec
     portfolio: ExperimentPortfolioSpec
     storage: ExperimentStorageSpec = ExperimentStorageSpec()
+
+    @model_validator(mode="after")
+    def _validate_strategy_version(self) -> "HistoricalBacktestExperimentSpec":
+        validate_strategy_version(self.strategy.type, self.strategy.version)
+        return self
 
 
 def _default_experiment_type(raw: object) -> object:

@@ -45,24 +45,37 @@ class CsvDataSource:
         except UnicodeDecodeError as exc:
             raise InvalidMarketDataError(f"{self._path}: CSV must be UTF-8") from exc
 
-        reader = csv.DictReader(StringIO(text))
-        _validate_header(reader.fieldnames)
-        candles = []
-        for line_number, row in enumerate(reader, start=2):
-            if max_candles is not None and len(candles) >= max_candles:
-                raise ExperimentTooLargeError(
-                    f"CSV contains more than {max_candles} candles: {self._path}"
-                )
-            candles.append(_row_to_candle(row, line_number))
-        if not candles:
-            raise InvalidMarketDataError(f"{self._path}: CSV has no data rows")
-
-        data = MarketData(
+        data = parse_market_data_csv(
+            text,
             symbol=self._symbol,
             timeframe=self._timeframe,
-            candles=tuple(candles),
+            max_candles=max_candles,
+            origin=str(self._path),
         )
         return data, hashlib.sha256(raw).hexdigest()
+
+
+def parse_market_data_csv(
+    content: str,
+    *,
+    symbol: str,
+    timeframe: str,
+    max_candles: int | None = None,
+    origin: str = "CSV",
+) -> MarketData:
+    """Parse UTF-8 CSV text into normalized OHLCV candles."""
+    reader = csv.DictReader(StringIO(content))
+    _validate_header(reader.fieldnames)
+    candles = []
+    for line_number, row in enumerate(reader, start=2):
+        if max_candles is not None and len(candles) >= max_candles:
+            raise ExperimentTooLargeError(
+                f"CSV contains more than {max_candles} candles: {origin}"
+            )
+        candles.append(_row_to_candle(row, line_number))
+    if not candles:
+        raise InvalidMarketDataError(f"{origin}: CSV has no data rows")
+    return MarketData(symbol=symbol, timeframe=timeframe, candles=tuple(candles))
 
 
 def _validate_header(fieldnames: list[str] | None) -> None:

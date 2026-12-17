@@ -24,7 +24,7 @@ from vectorx.catalog.errors import (
 )
 from vectorx.catalog.models import DataStatus
 
-NORMALIZATION_VERSION = "1.0.0"
+NORMALIZATION_VERSION = "1.1.0"
 
 # Required fields per entity kind: a missing value yields a `None` row with
 # `FIELD_REQUIRED` instead of a substituted zero (`05-sources.md` section 3).

@@ -3,11 +3,33 @@
 
 import type {
   AnalysisResult,
+  AutomationCommandResult,
+  AutomationConfig,
+  AutomationConfigCreatePayload,
+  AutomationEvent,
+  AutomationOrder,
+  AutomationReadiness,
   BatchCreateRequest,
   BatchDetail,
   BatchSummary,
   BlockBootstrapRequest,
   BlockBootstrapResult,
+  BalanceClassification,
+  BalanceConfig,
+  BalanceConfigDetail,
+  BalanceDecisionKind,
+  BalanceNotification,
+  BalanceNotificationPrefs,
+  BalancePlan,
+  BalanceSignal,
+  BalanceSignalDecision,
+  BalanceSnapshot,
+  BalanceValidationIssue,
+  BalanceWhatIfEvaluation,
+  BalanceWhatIfInputs,
+  BalanceWhatIfOperation,
+  BalanceVersion,
+  BalanceVersionCreatePayload,
   CapitalAccount,
   CapitalAccountCreatePayload,
   CapitalAccountValuation,
@@ -28,6 +50,7 @@ import type {
   CatalogCalendarDay,
   CatalogDataPoint,
   CatalogDepositTerms,
+  CatalogDepositPublication,
   CatalogKeyRateSeries,
   CatalogMetalTerms,
   CatalogOfzTerms,
@@ -41,11 +64,20 @@ import type {
   EarlyExitResponse,
   EquityPoint,
   ExperimentDetail,
+  ExperimentSpec,
   ExperimentSummaryItem,
   ExpectancyComparisonResult,
   OutOfSampleRequest,
   OutOfSampleResult,
   RunResult,
+  ResearchMarketDataCreatePayload,
+  ResearchMarketDataSnapshot,
+  ResearchMarketProfile,
+  ResearchStrategyCatalog,
+  ResearchStrategySelection,
+  ResearchStrategySelectionPayload,
+  SavingsComparisonRequestPayload,
+  SavingsComparisonResponse,
   SensitivityRequest,
   SensitivityResult,
   WalkForwardRequest,
@@ -86,12 +118,28 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await response.json()) as T
 }
 
+async function putJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`VectorX API request failed: ${response.status} ${path}: ${await parseErrorDetail(response)}`)
+  }
+  return (await response.json()) as T
+}
+
 export function listExperiments(): Promise<ExperimentSummaryItem[]> {
   return getJson<ExperimentSummaryItem[]>('/experiments')
 }
 
 export function getExperiment(id: number): Promise<ExperimentDetail> {
   return getJson<ExperimentDetail>(`/experiments/${id}`)
+}
+
+export function createExperiment(payload: ExperimentSpec): Promise<ExperimentDetail> {
+  return postJson<ExperimentDetail>('/experiments', payload)
 }
 
 export function getResults(id: number): Promise<RunResult[]> {
@@ -166,6 +214,107 @@ export function exportUrl(id: number, format: 'json' | 'markdown'): string {
   return `${API_BASE}/experiments/${id}/export?format=${format}`
 }
 
+// --- Research product contour (stage 6, S4) -----------------------------------
+
+export function listResearchMarkets(): Promise<ResearchMarketProfile[]> {
+  return getJson<ResearchMarketProfile[]>('/research/markets')
+}
+
+export function listResearchStrategies(): Promise<ResearchStrategyCatalog> {
+  return getJson<ResearchStrategyCatalog>('/research/strategies')
+}
+
+export function listResearchMarketData(): Promise<ResearchMarketDataSnapshot[]> {
+  return getJson<ResearchMarketDataSnapshot[]>('/research/market-data')
+}
+
+export function createResearchMarketData(
+  payload: ResearchMarketDataCreatePayload,
+): Promise<ResearchMarketDataSnapshot> {
+  return postJson<ResearchMarketDataSnapshot>('/research/market-data', payload)
+}
+
+export function selectResearchStrategyVersion(
+  payload: ResearchStrategySelectionPayload,
+): Promise<ResearchStrategySelection> {
+  return postJson<ResearchStrategySelection>('/research/strategy-selections', payload)
+}
+
+export function getLatestResearchStrategySelection(): Promise<ResearchStrategySelection | null> {
+  return getJson<ResearchStrategySelection | null>('/research/strategy-selections/latest')
+}
+
+export function getAutomationReadiness(): Promise<AutomationReadiness> {
+  return getJson<AutomationReadiness>('/automation/readiness')
+}
+
+export function listAutomationConfigs(): Promise<AutomationConfig[]> {
+  return getJson<AutomationConfig[]>('/automation/configs')
+}
+
+export function createAutomationConfig(
+  payload: AutomationConfigCreatePayload,
+): Promise<AutomationConfig> {
+  return postJson<AutomationConfig>('/automation/configs', payload)
+}
+
+export function activateAutomationConfig(configId: number): Promise<AutomationConfig> {
+  return postJson<AutomationConfig>(`/automation/configs/${configId}/activate`, {
+    confirm: true,
+  })
+}
+
+export function pauseAutomationConfig(configId: number): Promise<AutomationConfig> {
+  return postJson<AutomationConfig>(`/automation/configs/${configId}/pause`, {})
+}
+
+export function resumeAutomationConfig(configId: number): Promise<AutomationConfig> {
+  return postJson<AutomationConfig>(`/automation/configs/${configId}/resume`, {
+    confirm: true,
+  })
+}
+
+export function stopAutomationConfig(configId: number): Promise<AutomationConfig> {
+  return postJson<AutomationConfig>(`/automation/configs/${configId}/stop`, {})
+}
+
+export function setAutomationGlobalStop(): Promise<{
+  active: boolean
+  changed: boolean
+  new_commands_blocked: boolean
+  note: string
+}> {
+  return postJson('/automation/global-stop', { confirm: true })
+}
+
+export function listAutomationOrders(configId: number): Promise<AutomationOrder[]> {
+  return getJson<AutomationOrder[]>(`/automation/configs/${configId}/orders`)
+}
+
+export function submitAutomationCommand(
+  configId: number,
+  idempotencyKey: string,
+): Promise<AutomationCommandResult> {
+  return postJson<AutomationCommandResult>(
+    `/automation/configs/${configId}/commands`,
+    { idempotency_key: idempotencyKey },
+  )
+}
+
+export function reconcileAutomationOrder(orderId: number): Promise<AutomationOrder> {
+  return postJson<AutomationOrder>(`/automation/orders/${orderId}/reconcile`, {})
+}
+
+export function cancelAutomationOrder(orderId: number): Promise<AutomationOrder> {
+  return postJson<AutomationOrder>(`/automation/orders/${orderId}/cancel`, {
+    confirm: true,
+  })
+}
+
+export function listAutomationJournal(configId: number): Promise<AutomationEvent[]> {
+  return getJson<AutomationEvent[]>(`/automation/configs/${configId}/journal`)
+}
+
 // --- Catalog contour (stage 2) ----------------------------------------------
 
 export function listCatalogSources(): Promise<CatalogSource[]> {
@@ -193,6 +342,17 @@ export function listCatalogDepositTerms(
 ): Promise<CatalogDataPoint<CatalogDepositTerms>[]> {
   const query = onDate ? `?on_date=${onDate}` : ''
   return getJson<CatalogDataPoint<CatalogDepositTerms>[]>(`/catalog/deposit-terms${query}`)
+}
+
+export function listPilotCatalogDepositTerms(
+  onDate?: string,
+): Promise<CatalogDataPoint<CatalogDepositTerms>[]> {
+  const query = onDate ? `?on_date=${onDate}` : ''
+  return getJson<CatalogDataPoint<CatalogDepositTerms>[]>(`/catalog/pilot/deposit-terms${query}`)
+}
+
+export function listCatalogDepositPublications(): Promise<CatalogDepositPublication[]> {
+  return getJson<CatalogDepositPublication[]>('/catalog/deposit-publications')
 }
 
 export function listCatalogMetalTerms(
@@ -241,6 +401,12 @@ export function compareInstruments(
   payload: ComparisonRequestPayload,
 ): Promise<ComparisonResponse> {
   return postJson<ComparisonResponse>('/compare', payload)
+}
+
+export function compareSavingsPilot(
+  payload: SavingsComparisonRequestPayload,
+): Promise<SavingsComparisonResponse> {
+  return postJson<SavingsComparisonResponse>('/savings-pilot/compare', payload)
 }
 
 export function earlyExitScenario(payload: EarlyExitRequestPayload): Promise<EarlyExitResponse> {
@@ -389,4 +555,144 @@ export function resolveCapitalReconciliation(
     `/accounts/reconciliations/${reconciliationId}/resolve`,
     { resolution, confirm },
   )
+}
+
+// ---- Target balance (stage 5, S3.1) -----------------------------------------
+// The user defines and confirms every rule; the backend validates and
+// activates — the frontend only displays (REG-03).
+
+export function listBalanceConfigs(includeArchived = false): Promise<BalanceConfig[]> {
+  const query = includeArchived ? '?include_archived=true' : ''
+  return getJson<BalanceConfig[]>(`/balance/configs${query}`)
+}
+
+export function createBalanceConfig(payload: {
+  name: string
+  note?: string
+}): Promise<BalanceConfig> {
+  return postJson<BalanceConfig>('/balance/configs', payload)
+}
+
+export function getBalanceConfigDetail(id: number): Promise<BalanceConfigDetail> {
+  return getJson<BalanceConfigDetail>(`/balance/configs/${id}`)
+}
+
+export function archiveBalanceConfig(id: number, confirm: boolean): Promise<BalanceConfig> {
+  return postJson<BalanceConfig>(`/balance/configs/${id}/archive`, { confirm })
+}
+
+export function createBalanceVersion(
+  configId: number,
+  payload: BalanceVersionCreatePayload,
+): Promise<BalanceVersion> {
+  return postJson<BalanceVersion>(`/balance/configs/${configId}/versions`, payload)
+}
+
+export function setBalanceScope(configId: number, accountIds: number[]): Promise<{ account_ids: number[] }> {
+  return postJson<{ account_ids: number[] }>(`/balance/configs/${configId}/scope`, {
+    account_ids: accountIds,
+  })
+}
+
+export function setBalanceClassification(
+  configId: number,
+  mappings: { position_id: number; class_name: string | null }[],
+): Promise<{ classifications: BalanceClassification[] }> {
+  return postJson<{ classifications: BalanceClassification[] }>(
+    `/balance/configs/${configId}/classifications`,
+    { mappings },
+  )
+}
+
+export function validateBalanceVersion(
+  configId: number,
+  versionId: number,
+): Promise<{ issues: BalanceValidationIssue[] }> {
+  return getJson<{ issues: BalanceValidationIssue[] }>(
+    `/balance/configs/${configId}/versions/${versionId}/validate`,
+  )
+}
+
+export function activateBalanceVersion(
+  configId: number,
+  versionId: number,
+  confirm: boolean,
+): Promise<BalanceVersion> {
+  return postJson<BalanceVersion>(
+    `/balance/configs/${configId}/versions/${versionId}/activate`,
+    { confirm },
+  )
+}
+
+export function getBalanceCurrent(configId: number): Promise<BalanceSnapshot> {
+  return getJson<BalanceSnapshot>(`/balance/configs/${configId}/current`)
+}
+
+export function evaluateBalanceWhatIf(
+  configId: number,
+  payload: {
+    operations: BalanceWhatIfOperation[]
+    inputs: BalanceWhatIfInputs
+    on_date?: string | null
+  },
+): Promise<BalanceWhatIfEvaluation> {
+  return postJson<BalanceWhatIfEvaluation>(`/balance/configs/${configId}/what-if`, payload)
+}
+
+export function saveBalancePlan(
+  configId: number,
+  payload: {
+    name: string
+    operations: BalanceWhatIfOperation[]
+    inputs: BalanceWhatIfInputs
+    on_date?: string | null
+  },
+): Promise<BalancePlan> {
+  return postJson<BalancePlan>(`/balance/configs/${configId}/plans`, payload)
+}
+
+export function listBalancePlans(configId: number): Promise<BalancePlan[]> {
+  return getJson<BalancePlan[]>(`/balance/configs/${configId}/plans`)
+}
+
+export function listBalanceSignals(configId: number): Promise<BalanceSignal[]> {
+  return getJson<BalanceSignal[]>(`/balance/configs/${configId}/signals`)
+}
+
+export function evaluateBalanceSignals(
+  configId: number,
+): Promise<{ created: BalanceSignal[] }> {
+  return postJson<{ created: BalanceSignal[] }>(
+    `/balance/configs/${configId}/signals/evaluate`,
+    {},
+  )
+}
+
+export function decideBalanceSignal(
+  signalId: number,
+  payload: { decision: BalanceDecisionKind; comment?: string },
+): Promise<BalanceSignalDecision> {
+  return postJson<BalanceSignalDecision>(`/balance/signals/${signalId}/decisions`, payload)
+}
+
+export function listBalanceDecisions(configId: number): Promise<BalanceSignalDecision[]> {
+  return getJson<BalanceSignalDecision[]>(`/balance/configs/${configId}/decisions`)
+}
+
+export function listBalanceNotifications(): Promise<BalanceNotification[]> {
+  return getJson<BalanceNotification[]>('/balance/notifications')
+}
+
+export function markBalanceNotificationRead(id: number): Promise<BalanceNotification> {
+  return postJson<BalanceNotification>(`/balance/notifications/${id}/read`, {})
+}
+
+export function getBalanceNotificationPrefs(): Promise<BalanceNotificationPrefs> {
+  return getJson<BalanceNotificationPrefs>('/balance/notifications/prefs')
+}
+
+export function setBalanceNotificationPrefs(enabledKinds: string[]): Promise<BalanceNotificationPrefs> {
+  return putJson<BalanceNotificationPrefs>('/balance/notifications/prefs', {
+    enabled_kinds: enabledKinds,
+  })
 }

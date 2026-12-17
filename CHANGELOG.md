@@ -7,6 +7,81 @@
 
 ### Added
 
+- Пилот сбережений, шаг 2: сравнение рублёвых вкладов на одну сумму, дату
+  открытия и дату доступности. Новый домен `src/vectorx/savings/` и
+  `POST /savings-pilot/compare` не меняют прежний `/compare`; backend
+  выполняет все расчёты на Decimal, группирует строки по датам окончания
+  (без общего места между датами), поддерживает простые проценты и месячную
+  капитализацию с явным календарным правилом и округлением, проверяет границы
+  суммы/срока/доступности, возвращает причины и полное объяснение. Основная
+  цифра — сумма до налога после подтверждённых комиссий; налог не
+  рассчитывается и не подставляется нулём. Ручное предложение банка передаётся
+  в запросе и не сохраняется. UI `SavingsView.vue` принимает привычный
+  денежный формат, показывает группы, недоступные предложения, методику и
+  предупреждение о будущей дате открытия.
+- Пилот сбережений, шаг 1: каталог вкладов с явной операторской публикацией.
+  Миграция `c7f1d9e2a4b6` добавляет договорные поля (`variant_code`, границы
+  суммы, срок, способ начисления, правило выплаты, комиссии и доступность)
+  без заполнения legacy-строк, а также таблицу `deposit_publications`.
+  `normalization_version` каталога поднят до `1.1.0`, golden-фикстура
+  пользовательского снимка обновлена вместе с контрактом.
+  Импорт снимка и публикация разделены: личные `SRC-010` и демо-снимки не
+  становятся общими условиями банков; публикация требует `admin`, проверяет
+  admission, freshness и полноту, идемпотентна и имеет явный unpublish.
+  Участник видит опубликованные общие условия и только своё ручное
+  предложение (`GET /catalog/pilot/deposit-terms`). Добавлены изолированный
+  повторно загружаемый демо-набор
+  `configs/savings-pilot/demo-deposit-catalog.json`, команда
+  `vectorx savings-pilot seed-demo` (только development/test) и инструкция
+  оператора `docs/savings-pilot/01-catalog-operator-guide.md`.
+- Этап 7: sandbox-автоматизация выбранных версий стратегий (S5.1–S5.3) —
+  домен `src/vectorx/automation/`, миграция `b8a4f3d910c2`, HTTP `/automation/*`,
+  UI `AutomationView.vue`. Только локальный `SandboxBrokerAdapter`: без внешних
+  торговых API, токенов, WebSocket, real orders и права вывода. Явная конфигурация
+  версии стратегии, snapshot, allowed symbols и лимитов; активация/пауза/resume/
+  personal stop — отдельные действия. Backend-generated сигнал использует свечу `t`
+  и open `t+1`; same-close и сигнал последней свечи не исполняются. Pre-trade
+  проверки active/stop/freshness/symbol/order/daily/gross/count; команды идемпотентны
+  по unique `(config_id, idempotency_key)`. Журнал `automation_events` append-only
+  фиксирует сигнал, команду, adapter state, reconcile, отмену, ошибки и стопы;
+  поддержаны `filled`, `partially_filled`, `canceled`, `failed`, `unknown`.
+  Global stop в auth-режиме требует admin. Production/pilot заблокированы до
+  независимого security review, penetration test, выбора провайдера и отдельной
+  приёмки — threat model в `docs/stage-7/02-security.md`.
+- Этап 6: продуктовый контур стратегий и исследований (S4.1–S4.4) — домен
+  `src/vectorx/research/`, миграция `f3d8a7b2c610`, HTTP `/research/*`,
+  UI `ResearchWorkspace.vue`. Версионированные user-owned OHLCV-снимки с
+  source code, рынком (`equities`/`crypto`), календарём, `as_of` и SHA-256
+  content hash; historical spec поддерживает `data.source="snapshot"` +
+  `snapshot_id`, HTTP загружает снимок и передаёт его существующему runner
+  без второго pipeline. Каталог стратегий v1 с явной `strategy.version`,
+  логикой, параметрами, ограничениями, рынками, издержками и рисками;
+  выбор версии — append-only запись с подтверждением и
+  `automation_authorized=false`. OOS, sensitivity, batch/sweep и
+  walk-forward принимают stored snapshot как in-memory `MarketData`;
+  experiment detail и OOS отдают `data_version`/source hash. UI создания
+  historical/Monte Carlo исследований, импорта снимков и выбора версии
+  показывает предупреждение «не прогноз»; E2E — `web/e2e/research.spec.ts`.
+- Этап 5: целевой баланс и ребалансировка (S3.1–S3.3) — домен
+- Этап 5: целевой баланс и ребалансировка (S3.1–S3.3) — домен
+  `src/vectorx/balance/`, HTTP `/balance/configs*` + `/balance/signals*` +
+  `/balance/notifications*`, UI `BalanceView.vue`. Конфигурация целевых
+  правил с именованными классами, явной классификацией позиций и
+  версионированием (активация — отдельное действие с чек-листом и
+  подтверждением; миграции `a9e3b7c41f08`, `b4c21e9a73f5`, `c5d92f0b84e6`,
+  `d6e03f1c95a7`). Текущие доли и отклонения в п.п. поверх оценки этапа 4
+  (только подтверждённые цены/курсы; `degraded`/`unavailable` вместо ложного
+  отклонения). What-if варианты с явными расходами: налог — версионное
+  правило `personal_income/RU` или `TAX_UNKNOWN`, итог расходов `null` без
+  подтверждённых вводов, вариант никогда не выбирается за пользователя;
+  сохранённые планы append-only, без ордера. Объяснимые сигналы отклонений
+  без сделки (`no_trade`), дедупликация по `(config, версия, класс, as_of)` +
+  `revision`, job `balance_eval` (daily). Решения по сигналам
+  (confirmed/dismissed/later, отклонение требует комментарий), история
+  append-only, локальные in-app уведомления с отпиской (внешние каналы —
+  C-003, не реализованы). Эталонный сценарий `tests/balance/golden/`,
+  browser E2E `web/e2e/balance.spec.ts`, UX-приёмка S3.1–S3.3 и регуляторная
+  проверка — `docs/stage-5/00-register.md` (D-501…D-508).
 - Этап 4, инкремент 8 (шаг 8): эталонный портфель и UX-приёмка. Фикстура
   `tests/accounts/golden/reference_portfolio.py` собирает эталон из трёх счетов
   (брокерский/кошелёк/вклад, перевод между своими, корректировка версии)

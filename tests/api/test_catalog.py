@@ -8,6 +8,10 @@ import pytest
 from api.dependencies import get_engine
 from api.main import app
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from vectorx.identity.service import IdentityService
+from vectorx.storage.postgres.identity_repository import PostgresIdentityRepository
 
 GOLDEN_DIR = Path(__file__).parents[1] / "catalog" / "golden"
 
@@ -39,6 +43,56 @@ def _auth(token):
 
 def _golden_content() -> str:
     return (GOLDEN_DIR / "user_snapshot.input.json").read_text(encoding="utf-8")
+
+
+def _official_content() -> str:
+    return json.dumps(
+        {
+            "document": {
+                "url": "https://bank-a.example/deposit-181",
+                "date": "2026-01-15",
+                "version": "2026-01-15",
+            },
+            "deposit_terms": [
+                {
+                    "bank": "Bank A",
+                    "product": "Срочный вклад",
+                    "variant_code": "bank-a-standard-181",
+                    "currency": "RUB",
+                    "min_amount": "10000",
+                    "max_amount": "1000000",
+                    "annual_rate": "0.18",
+                    "year_basis": 365,
+                    "term_days": 181,
+                    "accrual_method": "simple",
+                    "payout_date_rule": "maturity_date",
+                    "fees": {"opening": "0", "service": "0", "confirmed": True},
+                    "availability_terms": {"payout": "maturity_date", "confirmed": True},
+                    "rounding": {"decimal_places": 2, "mode": "half_up"},
+                    "early_redemption_terms": {"interest": "lost", "confirmed": True},
+                    "valid_from": "2026-01-15",
+                    "valid_to": "2026-04-01",
+                }
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+
+def _admin_token(client, clean_postgres_engine, email="operator@example.com"):
+    _service_token(clean_postgres_engine, email)
+    with clean_postgres_engine.begin() as conn:
+        conn.execute(text("UPDATE users SET role = 'admin' WHERE email = :email"), {"email": email})
+    response = client.post("/auth/login", json={"email": email, "password": "password123"})
+    return response.json()["token"]
+
+
+def _service_token(engine, email):
+    """Bypass HTTP rate limits while still using the real identity service."""
+    service = IdentityService(PostgresIdentityRepository(engine))
+    service.register(email, "password123")
+    _, token = service.login(email, "password123")
+    return token
 
 
 def test_sources_list_includes_registry(client):
@@ -193,4 +247,131 @@ def test_owner_isolation_over_http(authed_client):
     assert other_snapshot.status_code == 404
 
     anonymous = authed_client.get("/catalog/deposit-terms")
+    assert anonymous.status_code == 401
+
+
+def test_operator_publishes_common_terms_for_participants(
+    authed_client, clean_postgres_engine
+):
+    operator_token = _admin_token(authed_client, clean_postgres_engine)
+    participant_a = _service_token(clean_postgres_engine, "participant-a@example.com")
+    participant_b = _service_token(clean_postgres_engine, "participant-b@example.com")
+
+    imported = authed_client.post(
+        "/catalog/snapshots",
+        json={"source_code": "SRC-003", "content": _official_content()},
+        headers=_auth(operator_token),
+    )
+    assert imported.status_code == 201, imported.text
+    terms = authed_client.get(
+        "/catalog/deposit-terms", headers=_auth(operator_token)
+    ).json()
+    assert len(terms) == 1
+    terms_id = terms[0]["value"]["id"]
+
+    publication = authed_client.post(
+        "/catalog/deposit-publications",
+        json={"deposit_terms_id": terms_id},
+        headers=_auth(operator_token),
+    )
+    assert publication.status_code == 201, publication.text
+    assert publication.json()["status"] == "active"
+
+    repeat = authed_client.post(
+        "/catalog/deposit-publications",
+        json={"deposit_terms_id": terms_id},
+        headers=_auth(operator_token),
+    )
+    assert repeat.status_code == 201
+    assert repeat.json()["id"] == publication.json()["id"]
+
+    for token in (participant_a, participant_b):
+        points = authed_client.get(
+            "/catalog/pilot/deposit-terms",
+            params={"on_date": "2026-01-20"},
+            headers=_auth(token),
+        )
+        assert points.status_code == 200, points.text
+        assert len(points.json()) == 1
+        assert points.json()[0]["value"]["variant_code"] == "bank-a-standard-181"
+
+
+def test_only_administrator_can_publish_and_unpublish(authed_client, clean_postgres_engine):
+    operator_token = _admin_token(authed_client, clean_postgres_engine)
+    user_token = _service_token(clean_postgres_engine, "user@example.com")
+
+    authed_client.post(
+        "/catalog/snapshots",
+        json={"source_code": "SRC-003", "content": _official_content()},
+        headers=_auth(operator_token),
+    )
+    terms_id = authed_client.get(
+        "/catalog/deposit-terms", headers=_auth(operator_token)
+    ).json()[0]["value"]["id"]
+
+    forbidden = authed_client.post(
+        "/catalog/deposit-publications",
+        json={"deposit_terms_id": terms_id},
+        headers=_auth(user_token),
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "catalog operator role required"
+
+    publication = authed_client.post(
+        "/catalog/deposit-publications",
+        json={"deposit_terms_id": terms_id},
+        headers=_auth(operator_token),
+    ).json()
+    forbidden_unpublish = authed_client.post(
+        f"/catalog/deposit-publications/{publication['id']}/unpublish",
+        json={"reason": "user attempt"},
+        headers=_auth(user_token),
+    )
+    assert forbidden_unpublish.status_code == 403
+
+    unpublished = authed_client.post(
+        f"/catalog/deposit-publications/{publication['id']}/unpublish",
+        json={"reason": "operator rollback"},
+        headers=_auth(operator_token),
+    )
+    assert unpublished.status_code == 200, unpublished.text
+    assert unpublished.json()["status"] == "retired"
+    points = authed_client.get(
+        "/catalog/pilot/deposit-terms",
+        params={"on_date": "2026-01-20"},
+        headers=_auth(user_token),
+    )
+    assert points.json() == []
+
+
+def test_private_participant_offer_is_not_visible_to_other_participant(
+    authed_client, clean_postgres_engine
+):
+    token_a = _service_token(clean_postgres_engine, "private-a@example.com")
+    token_b = _service_token(clean_postgres_engine, "private-b@example.com")
+    payload = json.loads(_official_content())
+    payload["document"] = {"date": "2026-01-16", "version": "personal"}
+    payload["deposit_terms"][0]["product"] = "Продление"
+
+    created = authed_client.post(
+        "/catalog/snapshots",
+        json={"source_code": "SRC-010", "content": json.dumps(payload, ensure_ascii=False)},
+        headers=_auth(token_a),
+    )
+    assert created.status_code == 201, created.text
+
+    own = authed_client.get(
+        "/catalog/pilot/deposit-terms",
+        params={"on_date": "2026-01-20"},
+        headers=_auth(token_a),
+    )
+    other = authed_client.get(
+        "/catalog/pilot/deposit-terms",
+        params={"on_date": "2026-01-20"},
+        headers=_auth(token_b),
+    )
+    assert len(own.json()) == 1
+    assert other.json() == []
+
+    anonymous = authed_client.get("/catalog/pilot/deposit-terms")
     assert anonymous.status_code == 401

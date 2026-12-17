@@ -20,6 +20,7 @@ const detail = {
   duration: 1,
   experiment_version: 1,
   code_version: 'test',
+  data_version: null,
   spec: {
     type: 'monte_carlo',
     name: 'MC',

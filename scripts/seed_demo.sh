@@ -144,6 +144,9 @@ curl -sf -X POST "$VECTORX_API_BASE/comparisons/expectancy" \
   -d "{\"monte_carlo_experiment_id\": $mc_id, \"historical_experiment_id\": $hist_id}" > /dev/null
 echo "   сравнение посчитано"
 
+echo "==> Savings pilot: синтетический каталог вкладов (изолированный демо-режим)"
+vectorx savings-pilot seed-demo
+
 cat <<EOF
 
 Готово. Демо-данные засеяны:
@@ -153,6 +156,7 @@ cat <<EOF
   - Batch: 3x3 sweep fast/slow period на BTC (id=$batch_id, раздел «Сравнение вариантов»)
   - Comparison Monte Carlo vs Historical уже посчитан (откройте id=$mc_id или id=$hist_id →
     "Сравнение математического ожидания")
+  - Синтетический каталог пилота сбережений: 3 демо-предложения, явно помечены как демо
 
 Для OOS в UI откройте исследование btc_1h_ma_crossover (id=$hist_id) и нажмите
 «Проверить на новом периоде». ID уже будет выбран. Даты и время можно выбрать в календаре

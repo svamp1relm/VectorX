@@ -27,6 +27,7 @@ const detail: ExperimentDetailType = {
   duration: 0.01,
   experiment_version: 1,
   code_version: 'unknown',
+  data_version: null,
   spec: {
     type: 'monte_carlo',
     name: 'baseline_expectancy',
@@ -70,9 +71,10 @@ const historicalDetail: ExperimentDetailType = {
     name: 'ma_crossover_btc_1h',
     seed: 0,
     runs: 1,
-    data: { source: 'csv', path: 'data.csv', symbol: 'BTCUSDT', timeframe: '1h' },
+    data: { source: 'csv', path: 'data.csv', symbol: 'BTCUSDT', timeframe: '1h', snapshot_id: null },
     strategy: {
       type: 'moving_average_crossover',
+      version: 1,
       fast_period: 10,
       slow_period: 30,
       stop_loss_pct: 0.01,

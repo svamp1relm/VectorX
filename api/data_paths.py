@@ -28,13 +28,10 @@ def resolve_api_data_path(path: str) -> str:
 
 def secure_experiment_spec(spec: ExperimentSpec) -> ExperimentSpec:
     if isinstance(spec, HistoricalBacktestExperimentSpec):
-        return spec.model_copy(
-            update={
-                "data": spec.data.model_copy(
-                    update={"path": resolve_api_data_path(spec.data.path)}
-                )
-            }
-        )
+        data = spec.data
+        if data.source == "csv":
+            data = data.model_copy(update={"path": resolve_api_data_path(data.path)})
+        return spec.model_copy(update={"data": data})
     return spec
 
 

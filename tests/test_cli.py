@@ -114,9 +114,27 @@ def test_jobs_run_due_executes_periodic_jobs_and_is_idempotent(
 
     assert main(["jobs", "run-due"]) == 0
     first = capsys.readouterr().out
-    assert "claimed: 2" in first
-    assert "done: 2" in first
+    # audit_retention + session_cleanup + balance_eval (stage 5)
+    assert "claimed: 3" in first
+    assert "done: 3" in first
 
     assert main(["jobs", "run-due"]) == 0
     second = capsys.readouterr().out
     assert "claimed: 0" in second
+
+
+def test_savings_pilot_seed_demo_is_idempotent(
+    clean_postgres_engine, monkeypatch, capsys
+):
+    monkeypatch.setenv("VECTORX_DATABASE_URL", str(clean_postgres_engine.url))
+
+    assert main(["savings-pilot", "seed-demo"]) == 0
+    first = capsys.readouterr().out
+    assert "snapshot_id: 1" in first
+    assert "published_terms: 3" in first
+    assert "demo: true" in first
+
+    assert main(["savings-pilot", "seed-demo"]) == 0
+    second = capsys.readouterr().out
+    assert "snapshot_id: 1" in second
+    assert "published_terms: 3" in second

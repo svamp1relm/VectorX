@@ -11,10 +11,18 @@ from datetime import UTC, date, datetime, time
 
 from vectorx.catalog.adapters import get_adapter, get_admission
 from vectorx.catalog.adapters.base import Admission, KeyRatePoint
-from vectorx.catalog.adapters.user_snapshot import validate_document_metadata
+from vectorx.catalog.adapters.user_snapshot import (
+    SOURCE_CODE as USER_SNAPSHOT_SOURCE_CODE,
+)
+from vectorx.catalog.adapters.user_snapshot import (
+    validate_document_metadata,
+)
 from vectorx.catalog.errors import (
+    DEMO_NOT_PUBLISHABLE,
     FIELD_REQUIRED,
+    PERSONAL_SOURCE_NOT_PUBLISHABLE,
     SNAPSHOT_INVALID,
+    SNAPSHOT_NOT_VERIFIED,
     SOURCE_NOT_ADMITTED,
     CatalogError,
     CatalogNotFoundError,
@@ -25,6 +33,7 @@ from vectorx.catalog.models import (
     CalendarDayKind,
     DataSource,
     DataStatus,
+    DepositPublication,
     DepositTerms,
     FieldValue,
     MetalTerms,
@@ -137,6 +146,83 @@ class CatalogService:
         """Manual quarantine of a suspicious snapshot (admission rules)."""
         self._repository.quarantine_snapshot(snapshot_id, reason)
 
+    def publish_deposit_terms(
+        self,
+        deposit_terms_id: int,
+        *,
+        operator_id: int | None,
+        allow_demo: bool = False,
+    ) -> DepositPublication:
+        """Admit one complete common version for pilot participants.
+
+        Import and publication remain separate actions. Personal SRC-010 input
+        and demo snapshots cannot become general bank conditions through the
+        normal operator path.
+        """
+        terms = self._repository.get_deposit_terms(deposit_terms_id, owner_scope=None)
+        if terms is None:
+            raise CatalogNotFoundError("deposit terms not found")
+        snapshot = self._repository.get_snapshot(terms.snapshot_id, owner_scope=None)
+        if snapshot is None:
+            raise CatalogNotFoundError("deposit terms snapshot not found")
+        source = self._repository.get_source(snapshot.source_id)
+        if source is None:
+            raise CatalogNotFoundError("deposit terms source not found")
+        if source.code == USER_SNAPSHOT_SOURCE_CODE or terms.owner_id is not None:
+            raise CatalogError(
+                PERSONAL_SOURCE_NOT_PUBLISHABLE,
+                "personal participant input cannot be published as common bank terms",
+            )
+        if snapshot.payload.get("demo") is True and not allow_demo:
+            raise CatalogError(
+                DEMO_NOT_PUBLISHABLE,
+                "demo snapshots are isolated from the real pilot catalog",
+            )
+        if snapshot.status != DataStatus.OK:
+            raise CatalogError(
+                SNAPSHOT_NOT_VERIFIED,
+                f"snapshot status is {snapshot.status.value}: {snapshot.status_reason}",
+            )
+        admission = _admission_for(source.code, source.admission)
+        if admission is None:
+            raise CatalogError(
+                SOURCE_NOT_ADMITTED,
+                f"source {source.code!r} has no recorded admission",
+            )
+        status, reason = freshness_status(snapshot, admission.freshness_days, self._now())
+        if status != DataStatus.OK:
+            raise CatalogError(reason or SNAPSHOT_NOT_VERIFIED, "snapshot is not current")
+        self._validate_deposit_publication(terms)
+        return self._repository.publish_deposit_terms(
+            deposit_terms_id=deposit_terms_id, operator_id=operator_id, now=self._now()
+        )
+
+    def unpublish_deposit_terms(
+        self,
+        deposit_terms_id: int,
+        *,
+        operator_id: int | None,
+        reason: str = "",
+    ) -> DepositPublication:
+        terms = self._repository.get_deposit_terms(deposit_terms_id, owner_scope=None)
+        if terms is None:
+            raise CatalogNotFoundError("deposit terms not found")
+        return self._repository.unpublish_deposit_terms(
+            deposit_terms_id=deposit_terms_id,
+            operator_id=operator_id,
+            now=self._now(),
+            reason=reason,
+        )
+
+    def get_deposit_publication(self, publication_id: int) -> DepositPublication:
+        publication = self._repository.get_deposit_publication(publication_id)
+        if publication is None:
+            raise CatalogNotFoundError("deposit publication not found")
+        return publication
+
+    def list_deposit_publications(self) -> tuple[DepositPublication, ...]:
+        return self._repository.list_deposit_publications()
+
     def insert_tax_rule(
         self,
         *,
@@ -219,6 +305,29 @@ class CatalogService:
                 missing=("annual_rate",) if terms.annual_rate is None else (),
             )
             for terms in self._repository.list_current_deposit_terms(owner_scope=owner_scope)
+        )
+
+    def list_pilot_deposit_terms(
+        self, *, owner_scope: int | None, on_date: date | None = None
+    ) -> tuple[DataPoint[DepositTerms], ...]:
+        """Published common offers plus the participant's private offers.
+
+        The repository has already applied visibility. Snapshot provenance is
+        therefore read unscoped here; this does not expose private values
+        because their term rows never enter this result for another owner.
+        """
+        return tuple(
+            self._point(
+                terms,
+                terms.snapshot_id,
+                None,
+                on_date,
+                valid_to=terms.valid_to,
+                missing=_pilot_missing_fields(terms),
+            )
+            for terms in self._repository.list_pilot_deposit_terms(
+                owner_scope=owner_scope, on_date=on_date
+            )
         )
 
     def list_metal_terms(
@@ -363,6 +472,93 @@ class CatalogService:
                 value, DataStatus.PARTIAL, f"{FIELD_REQUIRED}: {', '.join(missing)}", provenance
             )
         return DataPoint(value, DataStatus.OK, "", provenance)
+
+    def _validate_deposit_publication(self, terms: DepositTerms) -> None:
+        missing = _pilot_missing_fields(terms)
+        if missing:
+            raise CatalogError(
+                FIELD_REQUIRED, f"publication requires {', '.join(missing)}"
+            )
+        if terms.currency != "RUB":
+            raise CatalogError(
+                FIELD_REQUIRED, "pilot publication requires currency RUB"
+            )
+        assert terms.min_amount is not None
+        assert terms.max_amount is not None
+        assert terms.annual_rate is not None
+        assert terms.term_days is not None
+        if terms.min_amount <= 0 or terms.max_amount < terms.min_amount:
+            raise CatalogError(SNAPSHOT_INVALID, "invalid deposit amount bounds")
+        if terms.annual_rate <= 0:
+            raise CatalogError(SNAPSHOT_INVALID, "annual_rate must be positive")
+        if terms.valid_to is not None and terms.valid_to < terms.valid_from:
+            raise CatalogError(SNAPSHOT_INVALID, "valid_to is before valid_from")
+        if terms.accrual_method not in ("simple", "monthly_capitalization"):
+            raise CatalogError(
+                SNAPSHOT_INVALID, f"unsupported accrual_method {terms.accrual_method!r}"
+            )
+        if terms.accrual_method == "monthly_capitalization":
+            capitalization = terms.capitalization or {}
+            if capitalization.get("frequency") != "monthly":
+                raise CatalogError(
+                    SNAPSHOT_INVALID, "monthly capitalization requires a monthly schedule"
+                )
+            if capitalization.get("calendar_rule") != "calendar_month":
+                raise CatalogError(
+                    SNAPSHOT_INVALID,
+                    "monthly capitalization requires an explicit calendar rule",
+                )
+            if capitalization.get("month_end_rule") != "clamp_to_month_end":
+                raise CatalogError(
+                    SNAPSHOT_INVALID,
+                    "monthly capitalization requires an explicit month-end rule",
+                )
+            if capitalization.get("last_partial_period") != "actual_days":
+                raise CatalogError(
+                    SNAPSHOT_INVALID,
+                    "monthly capitalization requires an explicit last-period rule",
+                )
+        rounding = terms.rounding or {}
+        if rounding.get("mode") != "half_up" or not isinstance(
+            rounding.get("decimal_places"), int
+        ):
+            raise CatalogError(
+                SNAPSHOT_INVALID, "publication requires an explicit rounding rule"
+            )
+        if terms.payout_date_rule not in ("maturity_date", "next_business_day"):
+            raise CatalogError(
+                SNAPSHOT_INVALID,
+                f"unsupported payout_date_rule {terms.payout_date_rule!r}",
+            )
+        for name, payload in (
+            ("fees", terms.fees),
+            ("availability_terms", terms.availability_terms),
+            ("early_redemption_terms", terms.early_redemption_terms),
+        ):
+            if not payload or payload.get("confirmed") is not True:
+                raise CatalogError(
+                    FIELD_REQUIRED, f"publication requires confirmed {name}"
+                )
+
+
+def _pilot_missing_fields(terms: DepositTerms) -> tuple[str, ...]:
+    return tuple(
+        name
+        for name, value in (
+            ("variant_code", terms.variant_code),
+            ("min_amount", terms.min_amount),
+            ("max_amount", terms.max_amount),
+            ("annual_rate", terms.annual_rate),
+            ("year_basis", terms.year_basis),
+            ("term_days", terms.term_days),
+            ("accrual_method", terms.accrual_method),
+            ("payout_date_rule", terms.payout_date_rule),
+            ("fees", terms.fees),
+            ("availability_terms", terms.availability_terms),
+            ("early_redemption_terms", terms.early_redemption_terms),
+        )
+        if value is None
+    )
 
 
 def _admission_for(source_code: str, db_admission: dict | None) -> Admission | None:

@@ -12,7 +12,7 @@ from itertools import product
 from math import prod
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from vectorx.core.errors import ExperimentTooLargeError, InvalidModelParametersError
 from vectorx.experiments.spec import ExperimentSpec, MonteCarloExperimentSpec, parse_experiment_spec
@@ -39,6 +39,12 @@ class SweepSpec(BaseModel):
     notes: str | None = None
     base: dict[str, Any]
     grid: dict[str, list[Any]] = {}
+
+    @model_validator(mode="after")
+    def _validate_grid_paths(self) -> "SweepSpec":
+        if any(key == "data" or key.startswith("data.") for key in self.grid):
+            raise ValueError("data source fields cannot be swept; use one explicit base source")
+        return self
 
 
 def _set_dotted(payload: dict[str, Any], dotted_key: str, value: Any) -> dict[str, Any]:

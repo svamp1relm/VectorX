@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from vectorx.backtest.engine import run_historical_backtest
-from vectorx.core.errors import ExperimentTooLargeError
+from vectorx.core.errors import ExperimentTooLargeError, InvalidMarketDataError
 from vectorx.core.rng import derived_rng, derived_seed_value
 from vectorx.core.types import ExperimentSummary, Metrics, RunResult, Trade
 from vectorx.experiments.spec import (
@@ -191,7 +191,7 @@ def _run_monte_carlo_experiment(spec: MonteCarloExperimentSpec) -> ExperimentRes
     )
 
 
-def _build_strategy(strategy_spec: HistoricalStrategySpec, seed: int) -> Strategy:
+def build_strategy(strategy_spec: HistoricalStrategySpec, seed: int) -> Strategy:
     """Dispatch to the concrete `Strategy` by `strategy_spec.type` (Фаза 19 benchmarks,
     Фаза 22 additional strategy)."""
     if isinstance(strategy_spec, MovingAverageCrossoverStrategySpec):
@@ -232,6 +232,10 @@ def _run_historical_backtest_experiment(
     started_at = time.perf_counter()
 
     if market_data is None:
+        if spec.data.source == "snapshot":
+            raise InvalidMarketDataError(
+                "snapshot market data must be loaded before run_experiment is called"
+            )
         data_source = CsvDataSource(
             path=spec.data.path, symbol=spec.data.symbol, timeframe=spec.data.timeframe
         )
@@ -251,7 +255,7 @@ def _run_historical_backtest_experiment(
         None,
     )
     period_end = market_data.candles[-1].timestamp if period_start is not None else None
-    strategy = _build_strategy(spec.strategy, spec.seed)
+    strategy = build_strategy(spec.strategy, spec.seed)
     trades = run_historical_backtest(market_data, strategy, trade_start=trade_start)
 
     portfolio_result = simulate_portfolio(

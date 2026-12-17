@@ -4,7 +4,21 @@ import { usePreferences } from '../preferences'
 import type { ExperimentSummaryItem } from '../types'
 
 const listExperiments = vi.fn()
-vi.mock('../api', () => ({ listExperiments: (...args: unknown[]) => listExperiments(...args) }))
+const createExperiment = vi.fn()
+const listResearchMarkets = vi.fn()
+const listResearchStrategies = vi.fn()
+const listResearchMarketData = vi.fn()
+const getLatestResearchStrategySelection = vi.fn()
+
+vi.mock('../api', () => ({
+  listExperiments: (...args: unknown[]) => listExperiments(...args),
+  createExperiment: (...args: unknown[]) => createExperiment(...args),
+  listResearchMarkets: (...args: unknown[]) => listResearchMarkets(...args),
+  listResearchStrategies: (...args: unknown[]) => listResearchStrategies(...args),
+  listResearchMarketData: (...args: unknown[]) => listResearchMarketData(...args),
+  getLatestResearchStrategySelection: (...args: unknown[]) =>
+    getLatestResearchStrategySelection(...args),
+}))
 
 const { default: ExperimentsList } = await import('./ExperimentsList.vue')
 
@@ -31,8 +45,12 @@ const items: ExperimentSummaryItem[] = [
 
 describe('ExperimentsList', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     usePreferences().setLocale('en')
+    listResearchMarkets.mockResolvedValue([])
+    listResearchStrategies.mockResolvedValue({ catalog_version: 1, strategies: [] })
+    listResearchMarketData.mockResolvedValue([])
+    getLatestResearchStrategySelection.mockResolvedValue(null)
   })
 
   it('fetches experiments and renders their type and formatted key metrics', async () => {
@@ -61,6 +79,36 @@ describe('ExperimentsList', () => {
     expect(wrapper.emitted('select')).toEqual([[1]])
   })
 
+  it('forwards a newly created research experiment to the app', async () => {
+    listExperiments.mockResolvedValueOnce(items)
+    listResearchMarketData.mockResolvedValueOnce([
+      {
+        id: 12,
+        symbol: 'BTCUSDT',
+        timeframe: '1h',
+        market: 'crypto',
+        source_code: 'SRC-010',
+        calendar_id: '24x7',
+        content_hash: 'a'.repeat(64),
+        as_of: '2026-12-01T00:00:00Z',
+        created_at: '2026-12-01T00:00:00Z',
+        candle_count: 3,
+        start: '2026-11-01T00:00:00Z',
+        end: '2026-11-01T02:00:00Z',
+        note: '',
+      },
+    ])
+    createExperiment.mockResolvedValueOnce({ id: 77 })
+    const wrapper = mount(ExperimentsList)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="experiment-name"]').setValue('new study')
+    await wrapper.get('[data-testid="experiment-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.emitted('select')).toEqual([[77]])
+  })
+
   it('shows a getting-started state with real next steps', async () => {
     listExperiments.mockResolvedValueOnce([])
 
@@ -79,7 +127,7 @@ describe('ExperimentsList', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('API unavailable')
 
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
 
     expect(listExperiments).toHaveBeenCalledTimes(2)

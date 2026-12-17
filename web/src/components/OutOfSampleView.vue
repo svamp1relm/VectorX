@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getExperiment, runOutOfSample } from '../api'
-import { dateTimeLocalToUtc, formatPercent, formatR } from '../format'
+import { dateTimeLocalToUtc, formatDate, formatPercent, formatR } from '../format'
 import { usePreferences } from '../preferences'
 import type { HistoricalBacktestExperimentSpec, OutOfSampleResult } from '../types'
 import InfoNote from './InfoNote.vue'
@@ -155,6 +155,16 @@ async function run() {
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="result">
       <InfoNote :title="t('oos.title')" :text="t('oos.resultHint')" />
+      <dl class="research-workspace__metadata" data-testid="oos-provenance">
+        <div>
+          <dt>{{ t('oos.dataVersion') }}</dt>
+          <dd><code>{{ result.source_data_version }}</code></dd>
+        </div>
+        <div>
+          <dt>{{ t('oos.dataStart') }}</dt>
+          <dd>{{ formatDate(result.data_start, locale) }}</dd>
+        </div>
+      </dl>
       <div class="period-results">
         <section>
           <h2>{{ t('oos.train') }}</h2>

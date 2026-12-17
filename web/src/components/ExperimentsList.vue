@@ -4,6 +4,7 @@ import { listExperiments } from '../api'
 import { formatDate, formatNumber, formatPercent } from '../format'
 import { usePreferences } from '../preferences'
 import type { ExperimentSummaryItem } from '../types'
+import ResearchWorkspace from './ResearchWorkspace.vue'
 
 const emit = defineEmits<{ select: [id: number] }>()
 const { locale, t } = usePreferences()
@@ -46,6 +47,8 @@ onMounted(load)
         <p>{{ t('list.monteCarloText') }}</p>
       </article>
     </div>
+
+    <ResearchWorkspace @select="emit('select', $event)" />
 
     <p v-if="loading" role="status">{{ t('state.loading') }}</p>
     <div v-else-if="error" class="error-state" role="alert">

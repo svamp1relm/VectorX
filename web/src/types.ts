@@ -95,10 +95,11 @@ export interface MonteCarloExperimentSpec {
 }
 
 export interface HistoricalDataSpec {
-  source: string
-  path: string
+  source: 'csv' | 'snapshot'
+  path: string | null
   symbol: string
   timeframe: string
+  snapshot_id: number | null
 }
 
 interface StrategyRiskSpec {
@@ -107,22 +108,26 @@ interface StrategyRiskSpec {
 
 export interface MovingAverageCrossoverStrategySpec extends StrategyRiskSpec {
   type: 'moving_average_crossover'
+  version: number
   fast_period: number
   slow_period: number
 }
 
 export interface BuyAndHoldStrategySpec extends StrategyRiskSpec {
   type: 'buy_and_hold'
+  version: number
 }
 
 export interface RandomEntryStrategySpec extends StrategyRiskSpec {
   type: 'random_entry'
+  version: number
   entry_probability: number
   exit_probability: number
 }
 
 export interface BreakoutStrategySpec extends StrategyRiskSpec {
   type: 'breakout'
+  version: number
   entry_lookback: number
   exit_lookback: number
 }
@@ -147,6 +152,199 @@ export interface HistoricalBacktestExperimentSpec {
 // Mirrors vectorx.experiments.spec's discriminated union (Фаза 16a) — narrow
 // on `spec.type` before accessing `model`/`data`/`strategy`.
 export type ExperimentSpec = MonteCarloExperimentSpec | HistoricalBacktestExperimentSpec
+
+// ---- Research product contour (stage 6, S4) ---------------------------------
+
+export interface ResearchMarketProfile {
+  market: 'equities' | 'crypto'
+  calendar_ids: string[]
+  source_codes: string[]
+  experimental: boolean
+  risks: string[]
+}
+
+export interface ResearchStrategyVersion {
+  strategy_type: string
+  version: number
+  title: string
+  logic: string
+  parameters: string[]
+  restrictions: string[]
+  supported_markets: string[]
+  costs: string
+  benchmark: boolean
+  risks: string[]
+}
+
+export interface ResearchStrategyCatalog {
+  catalog_version: number
+  strategies: ResearchStrategyVersion[]
+}
+
+export interface ResearchMarketDataSnapshot {
+  id: number
+  symbol: string
+  timeframe: string
+  market: 'equities' | 'crypto'
+  source_code: string
+  calendar_id: string
+  content_hash: string
+  as_of: string
+  created_at: string
+  candle_count: number
+  start: string | null
+  end: string | null
+  note: string
+}
+
+export interface ResearchMarketDataCreatePayload {
+  symbol: string
+  timeframe: string
+  market: 'equities' | 'crypto'
+  source_code: string
+  calendar_id: string
+  as_of: string
+  content: string
+  note?: string
+}
+
+export interface ResearchStrategySelection {
+  id: number
+  strategy_type: string
+  strategy_version: number
+  selected_at: string
+  automation_authorized: boolean
+  note: string
+}
+
+export interface ResearchStrategySelectionPayload {
+  strategy_type: string
+  strategy_version: number
+  confirm: boolean
+}
+
+// ---- Sandbox automation (stage 7, S5) ---------------------------------------
+
+export interface AutomationGate {
+  kind: 'product' | 'regulatory' | 'architecture' | 'security'
+  status: 'approved' | 'sandbox_only' | 'pending'
+  detail: string
+}
+
+export interface AutomationReadiness {
+  provider: 'sandbox'
+  sandbox_available: boolean
+  production_available: boolean
+  global_stop_active: boolean
+  gates: AutomationGate[]
+  risks: string[]
+  note: string
+}
+
+export interface AutomationLimits {
+  order_quantity: string
+  max_order_notional: string
+  daily_notional_limit: string
+  gross_exposure_limit: string
+  daily_order_limit: number
+  max_data_age_minutes: number
+}
+
+export type AutomationConfigStatus = 'draft' | 'active' | 'paused' | 'stopped'
+export type AutomationOrderStatus =
+  | 'created'
+  | 'submitted'
+  | 'filled'
+  | 'partially_filled'
+  | 'canceled'
+  | 'failed'
+  | 'unknown'
+
+export interface AutomationConfig {
+  id: number
+  name: string
+  provider: 'sandbox'
+  account_ref: string
+  status: AutomationConfigStatus
+  strategy_type: string
+  strategy_version: number
+  strategy: HistoricalStrategySpec
+  snapshot_id: number
+  allowed_symbols: string[]
+  limits: AutomationLimits
+  created_at: string
+  activated_at: string | null
+  stopped_at: string | null
+  sandbox_only: boolean
+  real_orders_enabled: boolean
+}
+
+export interface AutomationSignal {
+  signal_id: string
+  config_id: number
+  strategy_type: string
+  strategy_version: number
+  symbol: string
+  side: 'buy' | 'sell'
+  signal_timestamp: string
+  execution_timestamp: string
+  execution_price: string
+  source_data_version: string
+  reason: string
+}
+
+export interface AutomationOrder {
+  id: number
+  config_id: number
+  idempotency_key: string
+  signal_id: string
+  symbol: string
+  side: 'buy' | 'sell'
+  quantity: string
+  price: string
+  notional: string
+  status: AutomationOrderStatus
+  external_order_id: string | null
+  filled_quantity: string
+  average_price: string | null
+  signal: AutomationSignal
+  created_at: string
+  updated_at: string
+  reconciled_at: string | null
+  sandbox_only: boolean
+}
+
+export interface AutomationEvent {
+  id: number
+  config_id: number
+  order_id: number | null
+  kind: string
+  payload: Record<string, unknown>
+  created_at: string
+}
+
+export interface AutomationCommandResult {
+  config: AutomationConfig
+  signal: AutomationSignal | null
+  order: AutomationOrder | null
+  command_created: boolean
+  reason: string
+}
+
+export interface AutomationConfigCreatePayload {
+  name: string
+  provider: 'sandbox'
+  account_ref: string
+  strategy: HistoricalStrategySpec
+  snapshot_id: number
+  allowed_symbols: string[]
+  order_quantity: string
+  max_order_notional: string
+  daily_notional_limit: string
+  gross_exposure_limit: string
+  daily_order_limit: number
+  max_data_age_minutes: number
+}
 
 export interface ExperimentSummaryItem {
   id: number
@@ -177,6 +375,7 @@ export interface ExperimentDetail {
   duration: number
   experiment_version: number
   code_version: string
+  data_version: string | null
   spec: ExperimentSpec
   summary: ExperimentSummary
 }
@@ -301,6 +500,8 @@ export interface OutOfSampleExperimentView {
 }
 
 export interface OutOfSampleResult {
+  source_data_version: string
+  data_start: string
   train: OutOfSampleExperimentView
   test: OutOfSampleExperimentView
   comparison: {
@@ -430,17 +631,38 @@ export interface CatalogSnapshot {
 export interface CatalogDepositTerms {
   id: number
   bank_id: number
+  bank_name: string
   product_name: string
+  variant_code: string | null
   currency: string
+  min_amount: string | null
+  max_amount: string | null
   annual_rate: string | null
   year_basis: number | null
+  term_days: number | null
+  accrual_method: string | null
+  payout_date_rule: string | null
   capitalization: Record<string, unknown> | null
+  fees: Record<string, unknown> | null
+  availability_terms: Record<string, unknown> | null
+  rounding: Record<string, unknown> | null
   early_redemption_terms: Record<string, unknown> | null
   insurance_status: 'insured' | 'not_insured' | 'unknown'
   valid_from: string
   valid_to: string | null
   version: number
   snapshot_id: number
+}
+
+export interface CatalogDepositPublication {
+  id: number
+  deposit_terms_id: number
+  published_by: number | null
+  published_at: string
+  retired_at: string | null
+  retired_by: number | null
+  status: 'active' | 'retired'
+  reason: string | null
 }
 
 export interface CatalogMetalTerms {
@@ -603,6 +825,68 @@ export interface ComparisonResponse {
   metric: ComparisonMetric
   ranked: ComparisonRow[]
   insufficient: ComparisonRow[]
+}
+
+export interface SavingsManualOfferPayload {
+  bank_name: string
+  product_name: string
+  annual_rate: string
+  year_basis: number
+  term_days: number
+  accrual_method: 'simple' | 'monthly_capitalization'
+  payout_date_rule: 'maturity_date' | 'next_business_day'
+  fee_amount: string | null
+  capitalization?: Record<string, unknown> | null
+  rounding?: Record<string, unknown> | null
+  early_redemption_terms?: Record<string, unknown> | null
+}
+
+export interface SavingsComparisonRequestPayload {
+  amount: string
+  opening_date: string
+  available_by: string
+  manual_offer?: SavingsManualOfferPayload | null
+}
+
+export interface SavingsComparisonRow {
+  offer_key: string
+  source: 'catalog' | 'manual'
+  bank_name: string
+  product_name: string
+  variant_code: string | null
+  status: ComparisonStatus
+  reasons: string[]
+  comparable: boolean
+  maturity_date: string | null
+  funds_available_date: string | null
+  values: Record<string, string | null>
+  early_redemption_terms: Record<string, unknown> | null
+  explanation: ComparisonExplanation
+  provenance: CatalogProvenance | null
+  entered_by_user: boolean
+  checked_at: string | null
+}
+
+export interface SavingsComparisonGroup {
+  maturity_date: string
+  rank: null
+  rows: SavingsComparisonRow[]
+}
+
+export interface SavingsComparisonResponse {
+  request: {
+    amount: string
+    currency: 'RUB'
+    opening_date: string
+    available_by: string
+    manual_offer_present: boolean
+  }
+  method_id: string
+  method_version: string
+  checked_at: string
+  groups: SavingsComparisonGroup[]
+  unavailable: SavingsComparisonRow[]
+  notes: string[]
 }
 
 export interface EarlyExitRequestPayload {
@@ -899,4 +1183,234 @@ export interface CapitalReconciliation {
   source_code: string
   created_at: string
   resolved_at: string | null
+}
+
+// ---- Target balance (stage 5, S3.1) -----------------------------------------
+// Shares are fractions (`0.70` means 70%), tolerances are percentage points.
+// Every rule is defined and confirmed by the user (REG-03).
+
+export type BalanceConfigStatus = 'open' | 'archived'
+export type BalanceVersionStatus = 'draft' | 'active' | 'superseded'
+export type BalanceConstraintCode = 'no_new_trades' | 'expense_limit' | 'deposit_dates'
+
+export interface BalanceConfig {
+  id: number
+  name: string
+  note: string
+  status: BalanceConfigStatus
+  created_at: string
+  archived_at: string | null
+}
+
+export interface BalanceClassTarget {
+  class_name: string
+  target_share: string
+  tolerance_pp: string
+}
+
+export interface BalanceVersion {
+  id: number
+  config_id: number
+  version: number
+  supersedes_id: number | null
+  status: BalanceVersionStatus
+  targets: BalanceClassTarget[]
+  review_horizon_days: number | null
+  constraints: {
+    codes: BalanceConstraintCode[]
+    expense_limit: string | null
+  }
+  created_at: string
+  activated_at: string | null
+}
+
+export interface BalanceClassification {
+  id: number
+  position_id: number
+  class_name: string
+  created_at: string
+}
+
+export interface BalanceConfigDetail {
+  config: BalanceConfig
+  versions: BalanceVersion[]
+  account_ids: number[]
+  classifications: BalanceClassification[]
+}
+
+export interface BalanceValidationIssue {
+  code: string
+  field: string
+  detail: string
+}
+
+export interface BalanceVersionCreatePayload {
+  targets: BalanceClassTarget[]
+  review_horizon_days?: number | null
+  constraint_codes?: BalanceConstraintCode[]
+  expense_limit?: string | null
+}
+
+// ---- Current balance snapshot (stage 5, step 2, S3.2) ----------------------
+// Computed only on the backend; the frontend displays shares, deviations and
+// the data state as received. `share`/`deviation_pp`/`breached` are null when
+// the valued total is unknown — never a substituted zero.
+
+export type BalanceSnapshotStatus = 'ok' | 'degraded' | 'unavailable'
+
+export interface BalanceClassDeviation {
+  class_name: string
+  target_share: string
+  tolerance_pp: string
+  value: string
+  share: string | null
+  deviation_pp: string | null
+  breached: boolean | null
+}
+
+export interface BalanceSnapshot {
+  config_id: number
+  version_id: number
+  as_of: string
+  target_currency: string
+  status: BalanceSnapshotStatus
+  complete: boolean
+  total: string | null
+  classes: BalanceClassDeviation[]
+  limitations: string[]
+  stale_positions: number
+}
+
+// ---- What-if rebalancing (stage 5, step 3, S3.3) -----------------------------
+// Variants are evaluated only on the backend; a variant with unconfirmed
+// expense inputs has no numeric net result (null totals, machine reasons) —
+// it is never shown as net/clean/optimal.
+
+export type BalanceWhatIfOperationKind = 'buy' | 'sell' | 'early_close'
+
+export interface BalanceWhatIfOperation {
+  kind: BalanceWhatIfOperationKind
+  class_name: string
+  amount: string
+}
+
+export interface BalanceWhatIfInputs {
+  available_cash: string
+  fee?: string | null
+  spread?: string | null
+  taxable_income?: string | null
+  early_close_penalty?: string | null
+}
+
+export interface BalanceWhatIfExpenses {
+  fee: string | null
+  spread: string | null
+  penalty: string | null
+  tax: string | null
+  tax_rule_version: string | null
+  total: string | null
+  reasons: string[]
+}
+
+export interface BalanceWhatIfResult {
+  classes: BalanceClassDeviation[]
+  total_after: string | null
+  cash_needed: string
+  expenses: BalanceWhatIfExpenses
+  blocked: string[]
+  applicable: boolean
+  limitations: string[]
+  assumptions: string[]
+}
+
+export interface BalanceWhatIfEvaluation {
+  config_id: number
+  version_id: number
+  as_of: string
+  target_currency: string
+  result: BalanceWhatIfResult
+}
+
+export interface BalancePlan {
+  id: number
+  config_id: number
+  version_id: number
+  name: string
+  as_of: string
+  target_currency: string
+  operations: BalanceWhatIfOperation[]
+  inputs: BalanceWhatIfInputs
+  result: BalanceWhatIfResult
+  created_at: string
+}
+
+// ---- Deviation signals (stage 5, step 4, S3.2) -------------------------------
+// A signal explains a threshold breach and never creates a trade. The history
+// is append-only: recalculated revisions stay visible with their mark.
+
+export type BalanceSignalStatus = 'open' | 'recalculated'
+
+export interface BalanceSignalDetail {
+  class_name: string
+  current_share: string | null
+  target_share: string
+  deviation_pp: string | null
+  tolerance_pp: string
+  class_value: string
+  total: string | null
+  snapshot_status: BalanceSnapshotStatus
+  as_of: string
+  limitations: string[]
+  stale_positions: number
+  actions: string[]
+  risks: string[]
+  no_trade: boolean
+}
+
+export interface BalanceSignal {
+  id: number
+  config_id: number
+  version_id: number
+  class_name: string
+  as_of: string
+  revision: number
+  status: BalanceSignalStatus
+  detail: BalanceSignalDetail
+  created_at: string
+}
+
+// ---- Signal decisions and in-app notifications (stage 5, step 5, REG-10 v1) ---
+// Decisions are append-only and apply to one signal revision — never a
+// consent to future signals. Notifications are local in-app messages only;
+// external channels require a separate consent.
+
+export type BalanceDecisionKind = 'confirmed' | 'dismissed' | 'later'
+
+export interface BalanceSignalDecision {
+  id: number
+  signal_id: number
+  decision: BalanceDecisionKind
+  comment: string
+  created_at: string
+}
+
+export interface BalanceNotification {
+  id: number
+  kind: string
+  signal_id: number
+  payload: {
+    config_id: number
+    class_name: string
+    as_of: string
+    deviation_pp: string | null
+    tolerance_pp: string
+    no_trade: boolean
+  }
+  created_at: string
+  read_at: string | null
+}
+
+export interface BalanceNotificationPrefs {
+  enabled_kinds: string[]
+  updated_at: string
 }

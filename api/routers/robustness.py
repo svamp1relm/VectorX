@@ -6,7 +6,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 
 from api.data_paths import secure_experiment_spec, secure_sweep
-from api.dependencies import AuthContext, get_auth_context, get_repository
+from api.dependencies import AuthContext, get_auth_context, get_repository, get_research_service
+from api.research_runtime import load_market_data_for_spec
 from api.routers.common import get_experiment_or_404
 from api.schemas import WalkForwardRequest
 from api.serialization import (
@@ -21,8 +22,9 @@ from vectorx.core.errors import (
     InvalidModelParametersError,
 )
 from vectorx.experiments.out_of_sample import OutOfSampleSpec, run_out_of_sample
-from vectorx.experiments.spec import HistoricalBacktestExperimentSpec
+from vectorx.experiments.spec import HistoricalBacktestExperimentSpec, parse_experiment_spec
 from vectorx.experiments.sweep import SweepSpec
+from vectorx.research.service import ResearchService
 from vectorx.robustness.block_bootstrap import block_bootstrap_confidence_interval_by_run
 from vectorx.robustness.sensitivity import run_sensitivity_analysis
 from vectorx.robustness.walk_forward import generate_walk_forward_windows, run_walk_forward
@@ -36,24 +38,48 @@ MAX_BOOTSTRAP_WORK = 20_000_000
 
 @router.post("/out-of-sample")
 def create_out_of_sample(
-    spec: OutOfSampleSpec, _auth: AuthContext = Depends(get_auth_context)
+    spec: OutOfSampleSpec,
+    _auth: AuthContext = Depends(get_auth_context),
+    research_service: ResearchService = Depends(get_research_service),
 ) -> dict:
     base = secure_experiment_spec(spec.base)
     assert isinstance(base, HistoricalBacktestExperimentSpec)
-    result = run_out_of_sample(spec.model_copy(update={"base": base}))
+    loaded = load_market_data_for_spec(base, research_service, owner_scope=_auth.owner_scope)
+    result = run_out_of_sample(
+        spec.model_copy(update={"base": base}),
+        market_data=loaded[0] if loaded else None,
+        source_data_version=loaded[1] if loaded else None,
+    )
     return out_of_sample_result_to_dict(result)
 
 
 @router.post("/robustness/sensitivity")
 def create_sensitivity_analysis(
-    sweep: SweepSpec, _auth: AuthContext = Depends(get_auth_context)
+    sweep: SweepSpec,
+    _auth: AuthContext = Depends(get_auth_context),
+    research_service: ResearchService = Depends(get_research_service),
 ) -> dict:
-    return sensitivity_result_to_dict(run_sensitivity_analysis(secure_sweep(sweep)))
+    secured = secure_sweep(sweep)
+    base = parse_experiment_spec(secured.base)
+    loaded = (
+        load_market_data_for_spec(base, research_service, owner_scope=_auth.owner_scope)
+        if isinstance(base, HistoricalBacktestExperimentSpec)
+        else None
+    )
+    return sensitivity_result_to_dict(
+        run_sensitivity_analysis(
+            secured,
+            market_data=loaded[0] if loaded else None,
+            data_version=loaded[1] if loaded else None,
+        )
+    )
 
 
 @router.post("/robustness/walk-forward")
 def create_walk_forward(
-    spec: WalkForwardRequest, _auth: AuthContext = Depends(get_auth_context)
+    spec: WalkForwardRequest,
+    _auth: AuthContext = Depends(get_auth_context),
+    research_service: ResearchService = Depends(get_research_service),
 ) -> dict:
     windows = generate_walk_forward_windows(
         spec.start,
@@ -73,10 +99,13 @@ def create_walk_forward(
         )
     base = secure_experiment_spec(spec.base)
     assert isinstance(base, HistoricalBacktestExperimentSpec)
+    loaded = load_market_data_for_spec(base, research_service, owner_scope=_auth.owner_scope)
     results = run_walk_forward(
         base,
         windows,
         reference_risk_fraction=spec.reference_risk_fraction,
+        market_data=loaded[0] if loaded else None,
+        source_data_version=loaded[1] if loaded else None,
     )
     return walk_forward_result_to_dict(windows, results)
 

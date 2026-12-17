@@ -3,14 +3,15 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.data_paths import secure_experiment_spec
-from api.dependencies import AuthContext, get_auth_context, get_repository
+from api.dependencies import AuthContext, get_auth_context, get_repository, get_research_service
+from api.research_runtime import run_experiment_with_research
 from api.serialization import (
     batch_detail_to_dict,
     batch_summary_to_dict,
     experiment_summary_to_dict,
 )
-from vectorx.experiments.runner import run_experiment
 from vectorx.experiments.sweep import SweepSpec, generate_sweep_specs
+from vectorx.research.service import ResearchService
 from vectorx.storage.postgres.repository import PostgresExperimentRepository
 
 router = APIRouter()
@@ -41,9 +42,17 @@ def create_batch(
     sweep: SweepSpec,
     repo: PostgresExperimentRepository = Depends(get_repository),
     auth: AuthContext = Depends(get_auth_context),
+    research_service: ResearchService = Depends(get_research_service),
 ) -> dict:
     specs = generate_sweep_specs(sweep)
-    results = tuple(run_experiment(secure_experiment_spec(spec)) for spec in specs)
+    results = tuple(
+        run_experiment_with_research(
+            secure_experiment_spec(spec),
+            research_service,
+            owner_scope=auth.owner_scope,
+        )
+        for spec in specs
+    )
     batch_id = repo.save_batch_with_experiments(
         hypothesis=sweep.hypothesis,
         notes=sweep.notes,

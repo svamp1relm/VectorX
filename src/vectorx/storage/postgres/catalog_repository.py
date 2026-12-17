@@ -11,8 +11,10 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, or_, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from vectorx.catalog.adapters.base import (
@@ -24,6 +26,7 @@ from vectorx.catalog.adapters.base import (
     OfzTermsInput,
     QuoteInput,
 )
+from vectorx.catalog.errors import CatalogNotFoundError
 from vectorx.catalog.models import (
     Account,
     Amortization,
@@ -33,6 +36,7 @@ from vectorx.catalog.models import (
     Coupon,
     DataSource,
     DataStatus,
+    DepositPublication,
     DepositTerms,
     FieldValue,
     Instrument,
@@ -43,6 +47,7 @@ from vectorx.catalog.models import (
     OfzEventKind,
     OfzTerms,
     PriceKind,
+    PublicationStatus,
     Quote,
     Snapshot,
     SourceDocument,
@@ -55,6 +60,7 @@ from vectorx.storage.postgres.catalog_models import (
     BankRow,
     CalendarDayRow,
     DataSourceRow,
+    DepositPublicationRow,
     DepositTermsRow,
     FieldValueRow,
     InstrumentRow,
@@ -119,18 +125,32 @@ class PostgresCatalogRepository:
                 )
             )
             if row is None:
-                row = SourceDocumentRow(
-                    source_id=source_id,
-                    owner_id=owner_id,
-                    url=url,
-                    document_date=document_date,
-                    document_version=document_version,
-                    content_hash=content_hash,
-                    description=description,
-                    created_at=now,
-                )
-                session.add(row)
-                session.flush()
+                try:
+                    row = SourceDocumentRow(
+                        source_id=source_id,
+                        owner_id=owner_id,
+                        url=url,
+                        document_date=document_date,
+                        document_version=document_version,
+                        content_hash=content_hash,
+                        description=description,
+                        created_at=now,
+                    )
+                    session.add(row)
+                    session.flush()
+                except IntegrityError:
+                    # A parallel import can win the unique index; reuse its
+                    # row instead of creating a duplicate document.
+                    session.rollback()
+                    row = session.scalar(
+                        select(SourceDocumentRow).where(
+                            SourceDocumentRow.source_id == source_id,
+                            SourceDocumentRow.content_hash == content_hash,
+                            _owner_clause(SourceDocumentRow.owner_id, owner_id),
+                        )
+                    )
+                    if row is None:
+                        raise
             session.commit()
             return _document_from_row(row)
 
@@ -187,7 +207,23 @@ class PostgresCatalogRepository:
                 created_at=now,
             )
             session.add(snapshot)
-            session.flush()
+            try:
+                session.flush()
+            except IntegrityError:
+                # Same content may be imported concurrently. The unique hash
+                # index wins; return its committed snapshot without a second
+                # bundle or publication side effect.
+                session.rollback()
+                existing = session.scalar(
+                    select(SnapshotRow).where(
+                        SnapshotRow.source_id == source_id,
+                        SnapshotRow.content_hash == content_hash,
+                        _owner_clause(SnapshotRow.owner_id, owner_id),
+                    )
+                )
+                if existing is None:
+                    raise
+                return _snapshot_from_row(existing)
 
             session.add_all(
                 FieldValueRow(
@@ -214,16 +250,26 @@ class PostgresCatalogRepository:
                         DepositTermsRow,
                         DepositTermsRow.bank_id == bank.id,
                         DepositTermsRow.product_name == terms.product_name,
+                        DepositTermsRow.variant_code == terms.variant_code,
                         _owner_clause(DepositTermsRow.owner_id, owner_id),
                     ),
                     {
                         "bank_id": bank.id,
                         "product_name": terms.product_name,
+                        "variant_code": terms.variant_code,
                         "owner_id": owner_id,
                         "currency": terms.currency,
+                        "min_amount": terms.min_amount,
+                        "max_amount": terms.max_amount,
                         "annual_rate": terms.annual_rate,
                         "year_basis": terms.year_basis,
+                        "term_days": terms.term_days,
+                        "accrual_method": terms.accrual_method,
+                        "payout_date_rule": terms.payout_date_rule,
                         "capitalization": terms.capitalization,
+                        "fees": terms.fees,
+                        "availability_terms": terms.availability_terms,
+                        "rounding": terms.rounding,
                         "early_redemption_terms": terms.early_redemption_terms,
                         "insurance_status": terms.insurance_status.value,
                         "valid_from": terms.valid_from,
@@ -419,6 +465,130 @@ class PostgresCatalogRepository:
                 )
             ).all()
             return tuple(_deposit_from_row(row) for row in rows)
+
+    def get_deposit_terms(
+        self, deposit_terms_id: int, *, owner_scope: int | None
+    ) -> DepositTerms | None:
+        with Session(self._engine) as session:
+            row = session.scalar(
+                _scoped(
+                    select(DepositTermsRow).where(DepositTermsRow.id == deposit_terms_id),
+                    DepositTermsRow.owner_id,
+                    owner_scope,
+                )
+            )
+            return _deposit_from_row(row) if row else None
+
+    def list_pilot_deposit_terms(
+        self, *, owner_scope: int | None, on_date: date | None
+    ) -> tuple[DepositTerms, ...]:
+        """Published common terms plus the caller's private terms.
+
+        `owner_scope=None` deliberately means “anonymous local demo”: only
+        explicitly published common rows are returned, never all legacy rows.
+        With a date, an effective historical version remains selectable even
+        when a future version has already superseded it.
+        """
+        with Session(self._engine) as session:
+            visible = or_(
+                DepositPublicationRow.status == PublicationStatus.ACTIVE.value,
+                DepositTermsRow.owner_id == owner_scope,
+            )
+            if owner_scope is None:
+                visible = DepositPublicationRow.status == PublicationStatus.ACTIVE.value
+
+            stmt = (
+                select(DepositTermsRow)
+                .join(
+                    DepositPublicationRow,
+                    DepositPublicationRow.deposit_terms_id == DepositTermsRow.id,
+                    isouter=True,
+                )
+                .where(visible)
+            )
+            if on_date is None:
+                stmt = _current_only(stmt, DepositTermsRow)
+            else:
+                stmt = stmt.where(
+                    DepositTermsRow.valid_from <= on_date,
+                    or_(
+                        DepositTermsRow.valid_to.is_(None),
+                        DepositTermsRow.valid_to >= on_date,
+                    ),
+                )
+            rows = session.scalars(stmt.order_by(DepositTermsRow.id)).all()
+            return tuple(_deposit_from_row(row) for row in rows)
+
+    def publish_deposit_terms(
+        self,
+        *,
+        deposit_terms_id: int,
+        operator_id: int | None,
+        now: datetime,
+    ) -> DepositPublication:
+        with Session(self._engine) as session:
+            session.execute(
+                postgresql_insert(DepositPublicationRow)
+                .values(
+                    deposit_terms_id=deposit_terms_id,
+                    published_by=operator_id,
+                    published_at=now,
+                    status=PublicationStatus.ACTIVE.value,
+                )
+                .on_conflict_do_nothing(index_elements=[DepositPublicationRow.deposit_terms_id])
+            )
+            row = session.scalar(
+                select(DepositPublicationRow).where(
+                    DepositPublicationRow.deposit_terms_id == deposit_terms_id
+                )
+            )
+            if row is None:
+                raise CatalogNotFoundError("deposit publication was not created")
+            if row.status == PublicationStatus.RETIRED.value:
+                row.status = PublicationStatus.ACTIVE.value
+                row.published_by = operator_id
+                row.published_at = now
+                row.retired_at = None
+                row.retired_by = None
+                row.reason = ""
+            session.commit()
+            return _publication_from_row(row)
+
+    def unpublish_deposit_terms(
+        self,
+        *,
+        deposit_terms_id: int,
+        operator_id: int | None,
+        now: datetime,
+        reason: str,
+    ) -> DepositPublication:
+        with Session(self._engine) as session:
+            row = session.scalar(
+                select(DepositPublicationRow).where(
+                    DepositPublicationRow.deposit_terms_id == deposit_terms_id
+                )
+            )
+            if row is None:
+                raise CatalogNotFoundError("deposit publication not found")
+            if row.status == PublicationStatus.ACTIVE.value:
+                row.status = PublicationStatus.RETIRED.value
+                row.retired_at = now
+                row.retired_by = operator_id
+                row.reason = reason
+            session.commit()
+            return _publication_from_row(row)
+
+    def get_deposit_publication(self, publication_id: int) -> DepositPublication | None:
+        with Session(self._engine) as session:
+            row = session.get(DepositPublicationRow, publication_id)
+            return _publication_from_row(row) if row else None
+
+    def list_deposit_publications(self) -> tuple[DepositPublication, ...]:
+        with Session(self._engine) as session:
+            rows = session.scalars(
+                select(DepositPublicationRow).order_by(DepositPublicationRow.id)
+            ).all()
+            return tuple(_publication_from_row(row) for row in rows)
 
     def list_current_metal_terms(self, *, owner_scope: int | None) -> tuple[MetalTerms, ...]:
         with Session(self._engine) as session:
@@ -744,12 +914,22 @@ def _deposit_from_row(row: DepositTermsRow) -> DepositTerms:
     return DepositTerms(
         id=row.id,
         bank_id=row.bank_id,
+        bank_name=row.bank.name,
         product_name=row.product_name,
+        variant_code=row.variant_code,
         owner_id=row.owner_id,
         currency=row.currency,
+        min_amount=row.min_amount,
+        max_amount=row.max_amount,
         annual_rate=row.annual_rate,
         year_basis=row.year_basis,
+        term_days=row.term_days,
+        accrual_method=row.accrual_method,
+        payout_date_rule=row.payout_date_rule,
         capitalization=row.capitalization,
+        fees=row.fees,
+        availability_terms=row.availability_terms,
+        rounding=row.rounding,
         early_redemption_terms=row.early_redemption_terms,
         insurance_status=InsuranceStatus(row.insurance_status),
         valid_from=row.valid_from,
@@ -758,6 +938,19 @@ def _deposit_from_row(row: DepositTermsRow) -> DepositTerms:
         version=row.version,
         supersedes_id=row.supersedes_id,
         created_at=row.created_at,
+    )
+
+
+def _publication_from_row(row: DepositPublicationRow) -> DepositPublication:
+    return DepositPublication(
+        id=row.id,
+        deposit_terms_id=row.deposit_terms_id,
+        published_by=row.published_by,
+        published_at=row.published_at,
+        retired_at=row.retired_at,
+        retired_by=row.retired_by,
+        status=PublicationStatus(row.status),
+        reason=row.reason,
     )
 
 

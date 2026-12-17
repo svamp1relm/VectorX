@@ -174,6 +174,7 @@ def experiment_detail_to_dict(experiment_id: int, result: ExperimentResult) -> d
         "duration": result.duration,
         "experiment_version": result.experiment_version,
         "code_version": result.code_version,
+        "data_version": result.data_version,
         "spec": result.spec.model_dump(mode="json"),
         "summary": _summary_to_dict(result.summary),
     }
@@ -265,6 +266,8 @@ def _out_of_sample_experiment_to_dict(experiment, result, start, end) -> dict:
 def out_of_sample_result_to_dict(result) -> dict:
     source = result.source
     return {
+        "source_data_version": result.source_data_version,
+        "data_start": result.data_start.isoformat(),
         "train": _out_of_sample_experiment_to_dict(
             result.train, result, source.train_start, source.train_end
         ),

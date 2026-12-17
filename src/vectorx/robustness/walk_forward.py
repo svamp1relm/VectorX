@@ -14,6 +14,7 @@ from vectorx.experiments.out_of_sample import (
     run_out_of_sample,
 )
 from vectorx.experiments.spec import HistoricalBacktestExperimentSpec
+from vectorx.marketdata.types import MarketData
 
 MAX_WALK_FORWARD_WINDOWS = 100
 """Maximum number of OOS windows generated for one walk-forward request."""
@@ -84,6 +85,8 @@ def run_walk_forward(
     windows: tuple[WalkForwardWindow, ...],
     *,
     reference_risk_fraction: float = 0.01,
+    market_data: MarketData | None = None,
+    source_data_version: str | None = None,
 ) -> tuple[OutOfSampleResult, ...]:
     """Run `run_out_of_sample` once per window, all against the same `base` spec."""
     return tuple(
@@ -96,6 +99,8 @@ def run_walk_forward(
                 test_end=window.test_end,
             ),
             reference_risk_fraction=reference_risk_fraction,
+            market_data=market_data,
+            source_data_version=source_data_version,
         )
         for window in windows
     )

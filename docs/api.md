@@ -49,6 +49,10 @@ demo), в `staging`/`production` требуется `Authorization: Bearer <toke
 
 Monte Carlo YAML/JSON без `type` обратно совместимы и получают `type=monte_carlo`. Historical spec
 использует `type=historical_backtest`, секции `data`, `strategy`, `portfolio`, `storage`.
+Исторические данные поддерживают два источника: legacy/local `data.source="csv"` с путём внутри
+`VECTORX_DATA_ROOT` и продуктовый `data.source="snapshot"` с `snapshot_id`. Стратегия содержит
+явное `version` (текущая — 1); неизвестная версия отклоняется 422 до запуска. Detail включает
+`code_version`, `experiment_version` и `data_version` (для snapshot — content hash).
 
 Monte Carlo принимает необязательный верхнеуровневый `horizon_months` (целое число больше 0). Без него
 календарные метрики равны `null`. Metrics runs дополнительно содержат `period_start`, `period_end`,
@@ -73,6 +77,7 @@ Batch/sweep принимает `hypothesis`, optional `notes`, `base` и `grid` 
 ```
 
 Пустые grid values и превышение preflight/aggregate limits отклоняются до запуска.
+Поля `data.*` не допускаются в grid: один sweep использует один явный источник данных.
 
 ## OOS и comparisons
 
@@ -96,6 +101,34 @@ Batch/sweep принимает `hypothesis`, optional `notes`, `base` и `grid` 
 
 Analysis/bootstrap имеют work budget; превышение возвращает 400 до ресэмплинга.
 
+## Research (этап 6)
+
+Продуктовый контур стратегий и исследований. Он не создаёт второй расчётный pipeline:
+снимок загружается как `MarketData` и передаётся существующему historical runner, а
+Monte Carlo, OOS, sensitivity, walk-forward и block bootstrap остаются прежними backend-функциями.
+
+- `GET /research/markets` — профили `equities` и `crypto`: поддерживаемые source codes,
+  calendar ids, флаг `experimental` и риски. Криптоконтур помечен экспериментальным.
+- `GET /research/strategies` — версионированный каталог стратегий (`catalog_version`,
+  логика, параметры, ограничения, рынки, издержки, бенчмарк-статус и риски).
+- `POST /research/market-data` — импорт проверенного CSV-снимка:
+  `{symbol, timeframe, market, source_code, calendar_id, as_of, content, note?}`.
+  Поддерживаются `SRC-010` (пользовательский снимок) и `SRC-011` (CSV research kernel);
+  сеть не используется. OHLCV валидируется, сохраняется content hash и нормализованные
+  свечи; повтор той же комбинации метаданных и контента идемпотентно.
+- `GET /research/market-data` — снимки владельца (в auth-режиме); чужие/несуществующие — 404.
+- `GET /research/market-data/{id}` — provenance-карточка снимка без свечей.
+- `POST /research/strategy-selections` — `{strategy_type, strategy_version, confirm}`;
+  без `confirm: true` — 400 `CONFIRMATION_REQUIRED`, неизвестная версия — 400
+  `STRATEGY_VERSION_UNKNOWN`. Ответ всегда содержит `automation_authorized: false`.
+- `GET /research/strategy-selections/latest` — последний явный выбор владельца или `null`.
+
+`POST /experiments`, `POST /experiments/{id}/run`, `POST /batches`,
+`POST /out-of-sample`, `POST /robustness/sensitivity` и
+`POST /robustness/walk-forward` принимают `data.source="snapshot"`: HTTP-адаптер проверяет
+владение снимком, загружает его и передаёт в домен. Прямой вызов runner со snapshot-спекой
+без загруженных данных — доменная ошибка, а не молчаливое чтение произвольного файла.
+
 ## Catalog (этап 2)
 
 Контур данных: снимки источников с provenance, версионированные условия и правила.
@@ -105,15 +138,34 @@ Analysis/bootstrap имеют work budget; превышение возвраща
 quarantined`) + `reason` вместо `value`. В auth-режиме снимки и пользовательские
 условия изолированы владельцем (чужое = 404).
 
+Пилотные поля вклада (`variant_code`, `min_amount`, `max_amount`, `term_days`,
+`accrual_method`, `payout_date_rule`, `fees`, `availability_terms`) остаются
+`null` для legacy-строк; миграция не придумывает отсутствующие договорные
+условия. Десятичные суммы и ставки передаются строками.
+
 - `GET /catalog/sources` — реестр источников и admission.
 - `POST /catalog/snapshots` — импорт снимка `{source_code, content, description?}`,
-  201; идемпотентен по content hash. Доменные ошибки — 400 с `reason`
+  201; идемпотентен по content hash. Обычный участок создаёт приватный снимок
+  (owner-scoped), admin — общий снимок каталога (`owner_id: null`).
+  Доменные ошибки — 400 с `reason`
   (`SOURCE_NOT_ADMITTED`, `ASK_BID_REVERSED`, `DOCUMENT_INCOMPLETE`, …).
 - `GET /catalog/snapshots`, `GET /catalog/snapshots/{id}` — список и детали
   (включая `field_values`); 404 для чужого/отсутствующего.
 - `POST /catalog/snapshots/{id}/quarantine` — `{reason}`, ручной карантин.
 - `GET /catalog/deposit-terms?on_date=`, `GET /catalog/metal-terms?on_date=`,
   `GET /catalog/ofz-terms?on_date=` — текущие версии условий как `DataPoint`.
+- `GET /catalog/pilot/deposit-terms?on_date=` — пилотные условия: явно
+  опубликованные общие версии плюс собственное ручное предложение участника.
+  В auth-режимах требуется сессия; в локальном development без входа видны только
+  опубликованные демо-условия.
+- `POST /catalog/deposit-publications` — операторская публикация
+  `{deposit_terms_id}`, только `admin`. Разрешены полные проверенные версии
+  допущенного источника; личные `SRC-010` и демо-снимки отклоняются
+  (`PERSONAL_SOURCE_NOT_PUBLISHABLE`, `DEMO_NOT_PUBLISHABLE`), повтор
+  идемпотентен.
+- `GET /catalog/deposit-publications` — история явных публикаций (admin).
+- `POST /catalog/deposit-publications/{publication_id}/unpublish` —
+  `{reason}`; снимает текущую публикацию, не удаляя версию.
 - `GET /catalog/quotes?price_kind=actual|scenario|reference` — котировки;
   `reference` (учётные цены CBR) никогда не подменяет ask/bid провайдера.
 - `GET /catalog/accounts` — счета-заготовки (контур капитала — этап 4).
@@ -149,6 +201,36 @@ quarantined`) + `reason` вместо `value`. В auth-режиме снимки
   Сценарная цена не является фактической, сделка не исполняется; отсутствующие
   обязательные входы возвращаются как `status: "error"` с
   `FIELD_REQUIRED`/`TAX_UNKNOWN` — нули не подставляются.
+
+## Savings pilot (шаг 2)
+
+Специализированный контракт пилота не меняет поведение прежнего `/compare`.
+Все расчёты выполняет backend на `Decimal`; ответ группируется по дате
+окончания, `rank` внутри групп отсутствует, между датами нет общего места.
+
+- `POST /savings-pilot/compare` — тело
+  `{amount, opening_date, available_by, manual_offer?}`. Десятичные значения —
+  строки. `manual_offer` содержит предложение продления банка
+  `{bank_name, product_name, annual_rate, year_basis, term_days,
+  accrual_method, payout_date_rule, fee_amount?, capitalization?, rounding?,
+  early_redemption_terms?}` и не сохраняется.
+- Ответ: `{request, method_id, method_version, checked_at, groups,
+  unavailable, notes}`. Каждая строка содержит `ending_amount_before_tax`,
+  `income_before_tax`, `fees`, `tax_amount`, дату окончания/доступности,
+  досрочное закрытие, provenance и полное объяснение.
+- Основная цифра — сумма к окончанию до налога после подтверждённых комиссий.
+  `tax_amount` всегда `null` с причиной `TAX_NOT_CALCULATED`; налог не
+  подставляется нулём и не считается по общей ставке `personal_income`.
+- Поддержаны простые проценты и месячная капитализация с явным календарным
+  правилом, правилом конца месяца, последним неполным периодом и округлением.
+  Пополнения, снятия и иные правила остаются видимыми с
+  `UNSUPPORTED_TERMS`.
+- Предложения с выплатой не в дату окончания остаются в своей группе с
+  `PAYOUT_DATE_UNKNOWN` или `PAYOUT_RULE_UNSUPPORTED`. Окончание позже
+  крайней даты — `MATURITY_AFTER_AVAILABLE_BY`; сумма вне границ —
+  `AMOUNT_OUT_OF_RANGE`.
+- Для будущей даты открытия ответ содержит предупреждение, что условия
+  проверены на `checked_at` и банк может изменить их к открытию.
 
 ## Accounts (этап 4)
 
@@ -251,6 +333,122 @@ quarantined`) + `reason` вместо `value`. В auth-режиме снимки
   `CONFIRMATION_REQUIRED`. `statement` применяет значение выписки новой
   версией-корректировкой (история сохраняется), `current` оставляет
   записанное. Повторный resolve разрешённой записи — без побочных эффектов.
+
+## Balance (этап 5)
+
+Контур целевого баланса и ребалансировки (S3.1–S3.3): правила задаёт
+пользователь, конфигурация никогда не инициирует сделку. Десятичные значения
+— строки (ADR-NEXT-04); доли хранятся как fraction, допуски — в процентных
+пунктах. В auth-режиме конфигурации изолированы владельцем (чужое = 404).
+
+- `POST /balance/configs` — `{name, note?}`, 201.
+- `GET /balance/configs?include_archived=` — конфигурации владельца.
+- `GET /balance/configs/{id}` — деталь: версии, охваченные счета, классификация.
+- `POST /balance/configs/{id}/archive` — `{confirm}`; без `confirm: true` — 400
+  `CONFIRMATION_REQUIRED`. Архивная конфигурация не порождает сигналов,
+  история сохраняется.
+- `POST /balance/configs/{id}/versions` — `{targets: [{class_name,
+  target_share, tolerance_pp}], review_horizon_days?, constraint_codes?,
+  expense_limit?}`, 201: новый draft поверх истории (несогласованная сумма
+  долей блокирует активацию, не сохранение). Ограничения — машинные коды
+  `no_new_trades | expense_limit | deposit_dates`; неизвестный код — 400
+  `UNKNOWN_CONSTRAINT`.
+- `POST /balance/configs/{id}/scope` — `{account_ids}`: замена охвата; счета
+  должны существовать и быть активными (400 `CONFIG_ARCHIVED`), дубликаты —
+  400 `DUPLICATE_VALUE`.
+- `POST /balance/configs/{id}/classifications` — `{mappings: [{position_id,
+  class_name}]}`: явный маппинг позиция→класс (`class_name: null` снимает);
+  автоматически ничего не угадывается.
+- `GET /balance/configs/{id}/versions/{version_id}/validate` — чек-лист
+  активации: структурированные issues (сумма долей 100%, непустой охват,
+  каждая охваченная позиция классифицирована); пустой список — активация
+  разрешена.
+- `POST /balance/configs/{id}/versions/{version_id}/activate` — `{confirm}`;
+  без `confirm: true` — 400 `CONFIRMATION_REQUIRED`; при issues — 400.
+  Прежняя активная версия становится `superseded` атомарно, повторная
+  активация superseded запрещена.
+- `GET /balance/configs/{id}/current?target_currency=&on_date=` — read model
+  текущих долей и отклонений (S3.2) поверх оценки этапа 4: только
+  подтверждённые цены и курсы, ноль не подставляется. `status: ok | degraded
+  | unavailable` с машинными кодами ограничений (`PRICE_UNKNOWN`,
+  `FX_UNKNOWN`, `STALE_PRICE`, `UNCLASSIFIED_POSITION`, …); без активной
+  версии — 400 `NO_ACTIVE_VERSION`.
+- `POST /balance/configs/{id}/what-if` — `{operations: [{kind: buy|sell|
+  early_close, class_name, amount}], available_cash, fee?, spread?,
+  taxable_income?, early_close_penalty?}`: чистое моделирование варианта на
+  текущем снимке (S3.3), без ордера и изменения учёта. Расходы — только
+  подтверждённые вводы; налог — версионное правило `personal_income/RU` или
+  `TAX_UNKNOWN` (ноль не подставляется); итог расходов `null`, пока хотя бы
+  один компонент не подтверждён. Блокирующие коды: `INSUFFICIENT_CASH`,
+  `SELL_EXCEEDS_CLASS`, `CLASS_UNKNOWN`, `CONSTRAINT_NO_NEW_TRADES`,
+  `CONSTRAINT_DEPOSIT_DATES`, `EXPENSE_LIMIT_EXCEEDED`, `EXPENSES_UNKNOWN`,
+  `SNAPSHOT_UNAVAILABLE`.
+- `POST /balance/configs/{id}/plans` — тело как у what-if + `{name}`, 201:
+  сохранение сценария append-only; это не исполнение.
+- `GET /balance/configs/{id}/plans` — сохранённые планы.
+- `GET /balance/configs/{id}/signals` — история сигналов (append-only,
+  пересчитанные ревизии остаются видимыми).
+- `POST /balance/configs/{id}/signals/evaluate` — `{target_currency?,
+  on_date?}`: пересчёт отклонений. Сигнал создаётся только на снимке `ok`;
+  дедупликация по `(config, версия, класс, as_of)` + `revision` — повтор без
+  изменений не порождает записей, изменение чисел помечает прежнюю ревизию
+  `recalculated`. Сигнал никогда не создаёт сделку (`detail.no_trade: true`).
+  Периодическая проверка — job `balance_eval` (daily) в `vectorx jobs run-due`.
+- `POST /balance/signals/{id}/decisions` — `{decision: confirmed|dismissed|
+  later, comment?}`, 201. `confirmed`/`dismissed` финальны (повтор — no-op),
+  `later` допускает последующее финальное решение; отклонение без
+  комментария — 400 `COMMENT_REQUIRED`.
+- `GET /balance/configs/{id}/decisions` — история решений конфигурации.
+- `GET /balance/notifications` — локальные in-app сообщения владельца
+  (REG-10 v1; внешние каналы не реализованы — C-003).
+- `POST /balance/notifications/{id}/read` — отметка прочтения.
+- `GET /balance/notifications/prefs` / `PUT /balance/notifications/prefs` —
+  `{enabled_kinds}`; без строки настроек все типы включены, отписка
+  останавливает новые сообщения без удаления истории. Неизвестный тип — 400
+  `UNKNOWN_NOTIFICATION_KIND`.
+
+## Automation (этап 7, sandbox)
+
+Автоматизация работает только с локальным `SandboxBrokerAdapter`: реальных ордеров,
+внешних API, токенов, WebSocket и права вывода не существует. Продуктовый,
+регуляторный и архитектурный go/no-go получены для sandbox; production заблокирован
+до независимого security review, penetration test, выбора провайдера, incident-response
+протокола и отдельной приёмки (`docs/stage-7/02-security.md`).
+
+Сигнал формируется только backend'ом из user-owned снимка и выбранной версии стратегии.
+Используется сигнал свечи `t`, для которого существует open `t+1`; same-close execution
+запрещена. Frontend только отображает gate'ы, статусы, журнал и формы.
+
+- `GET /automation/readiness` — статусы go/no-go, риски, текущий
+  `global_stop_active` и явное `production_available: false`.
+- `POST /automation/configs` — `{name, provider: "sandbox", account_ref, strategy,
+  snapshot_id, allowed_symbols, order_quantity, max_order_notional,
+  daily_notional_limit, gross_exposure_limit, daily_order_limit,
+  max_data_age_minutes}`, 201. Создаёт `draft`; strategy — одна из версий каталога
+  этапа 6, десятичные значения — строки.
+- `GET /automation/configs` — конфигурации caller'а.
+- `GET /automation/configs/{id}` — карточка; чужая/отсутствующая — 404.
+- `POST /automation/configs/{id}/activate` — `{confirm: true}`; без подтверждения —
+  400 `CONFIRMATION_REQUIRED`. Требуется совпадение с последним явным выбором версии
+  стратегии и свежий snapshot; global stop блокирует включение (403).
+- `POST /automation/configs/{id}/pause` / `resume` / `stop` — отдельные действия.
+  `resume` требует `{confirm: true}`; personal stop идемпотентен и не отменяет
+  существующие статусы.
+- `POST /automation/global-stop` — `{confirm: true}`; в auth-режиме только admin.
+  Повтор идемпотентен, блокирует новые команды всех конфигураций и не означает
+  автоматическую отмену уже отправленных sandbox-ордеров.
+- `POST /automation/configs/{id}/commands` — `{idempotency_key}`, 201. Сигнал,
+  pre-trade проверки и adapter state вычисляет backend. Одинаковый ключ возвращает
+  существующий ордер (`command_created: false`) и не вызывает адаптер повторно.
+  HOLD не создаёт ордер; stale data/limits/status — 400, global stop — 403.
+- `GET /automation/configs/{id}/orders` — ордера и sandbox-состояния.
+- `GET /automation/orders/{id}` — карточка ордера.
+- `POST /automation/orders/{id}/reconcile` — сверка локального состояния с адаптером;
+  `unknown` сохраняется и не трактуется как успех.
+- `POST /automation/orders/{id}/cancel` — `{confirm: true}`; отдельное явное действие.
+  Сбой отмены журналируется и не меняет статус на `canceled`.
+- `GET /automation/configs/{id}/journal` — append-only события: создание, включение,
+  сигнал, команда, submit, сверка, отмена, стоп и ошибки.
 
 ## Ограничения доступа
 

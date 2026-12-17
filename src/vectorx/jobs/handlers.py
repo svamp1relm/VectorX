@@ -9,6 +9,11 @@ Stage 4 adds `connection_sync` (S2.4): an hourly pass over non-revoked
 read-only connections. It is registered only when a `ConnectionsService`
 is provided (the CLI wires it when `VECTORX_SECRET_KEY` is configured);
 the sync itself is idempotent and revoked connections are never synced.
+
+Stage 5 adds `balance_eval` (S3.2): a daily deviation evaluation of every
+active target-balance config. Registered only when a `BalanceService` is
+provided; idempotent by the signal dedup key, and a signal never creates a
+trade.
 """
 
 from collections.abc import Callable
@@ -22,10 +27,12 @@ from vectorx.jobs.runner import JobRunner
 
 if TYPE_CHECKING:
     from vectorx.accounts.connections import ConnectionsService
+    from vectorx.balance.service import BalanceService
 
 AUDIT_RETENTION = "audit_retention"
 SESSION_CLEANUP = "session_cleanup"
 CONNECTION_SYNC = "connection_sync"
+BALANCE_EVAL = "balance_eval"
 
 AUDIT_RETENTION_AGE = timedelta(days=365)
 
@@ -68,10 +75,22 @@ def _connection_sync_handler(connections: "ConnectionsService") -> Callable[[Job
     return handle
 
 
+def _balance_eval_handler(balance: "BalanceService") -> Callable[[Job], dict]:
+    """Daily deviation evaluation of every active config (stage 5, S3.2).
+    Idempotent: a repeated pass over an unchanged snapshot is a no-op by the
+    signal dedup key."""
+
+    def handle(job: Job) -> dict:
+        return balance.evaluate_all_active()
+
+    return handle
+
+
 def build_default_runner(
     repository: JobRepository,
     now: Callable[[], datetime] = utc_now,
     connections: "ConnectionsService | None" = None,
+    balance: "BalanceService | None" = None,
 ) -> JobRunner:
     handlers = {
         AUDIT_RETENTION: _audit_retention_handler(repository, now),
@@ -83,4 +102,7 @@ def build_default_runner(
         periodic.append(
             PeriodicJobSpec(job_type=CONNECTION_SYNC, period=timedelta(hours=1))
         )
+    if balance is not None:
+        handlers[BALANCE_EVAL] = _balance_eval_handler(balance)
+        periodic.append(PeriodicJobSpec(job_type=BALANCE_EVAL, period=timedelta(days=1)))
     return JobRunner(repository, handlers=handlers, periodic=tuple(periodic), now=now)

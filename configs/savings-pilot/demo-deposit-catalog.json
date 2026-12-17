@@ -1,0 +1,121 @@
+{
+  "demo": true,
+  "as_of": "2026-12-16",
+  "document": {
+    "url": "vectorx://savings-pilot/demo-deposit-catalog",
+    "date": "2026-12-16",
+    "version": "demo-2026-12-16"
+  },
+  "deposit_terms": [
+    {
+      "bank": "Демо Банк",
+      "product": "Демо: Простой вклад",
+      "variant_code": "demo-simple-181",
+      "currency": "RUB",
+      "min_amount": "10000",
+      "max_amount": "1000000",
+      "annual_rate": "0.18",
+      "year_basis": 365,
+      "term_days": 181,
+      "accrual_method": "simple",
+      "payout_date_rule": "maturity_date",
+      "capitalization": null,
+      "fees": {
+        "opening": "0",
+        "service": "0",
+        "confirmed": true
+      },
+      "availability_terms": {
+        "funds_available": "maturity_date",
+        "confirmed": true
+      },
+      "rounding": {
+        "decimal_places": 2,
+        "mode": "half_up"
+      },
+      "early_redemption_terms": {
+        "interest": "lost",
+        "principal": "returned",
+        "confirmed": true
+      },
+      "insurance_status": "insured",
+      "valid_from": "2026-12-16",
+      "valid_to": "2027-12-31"
+    },
+    {
+      "bank": "Демо Банк",
+      "product": "Демо: Вклад с капитализацией",
+      "variant_code": "demo-monthly-capitalization-365",
+      "currency": "RUB",
+      "min_amount": "10000",
+      "max_amount": "1000000",
+      "annual_rate": "0.17",
+      "year_basis": 365,
+      "term_days": 365,
+      "accrual_method": "monthly_capitalization",
+      "payout_date_rule": "maturity_date",
+      "capitalization": {
+        "frequency": "monthly",
+        "calendar_rule": "calendar_month",
+        "month_end_rule": "clamp_to_month_end",
+        "last_partial_period": "actual_days"
+      },
+      "rounding": {
+        "decimal_places": 2,
+        "mode": "half_up"
+      },
+      "fees": {
+        "opening": "0",
+        "service": "0",
+        "confirmed": true
+      },
+      "availability_terms": {
+        "funds_available": "maturity_date",
+        "confirmed": true
+      },
+      "early_redemption_terms": {
+        "interest": "lost",
+        "principal": "returned",
+        "confirmed": true
+      },
+      "insurance_status": "insured",
+      "valid_from": "2026-12-16",
+      "valid_to": "2027-12-31"
+    },
+    {
+      "bank": "Демо Банк",
+      "product": "Демо: Вклад с поздней выплатой",
+      "variant_code": "demo-late-payout-90",
+      "currency": "RUB",
+      "min_amount": "10000",
+      "max_amount": "1000000",
+      "annual_rate": "0.16",
+      "year_basis": 365,
+      "term_days": 90,
+      "accrual_method": "simple",
+      "payout_date_rule": "next_business_day",
+      "capitalization": null,
+      "fees": {
+        "opening": "0",
+        "service": "0",
+        "confirmed": true
+      },
+      "availability_terms": {
+        "funds_available": "next_business_day_after_maturity",
+        "confirmed": true
+      },
+      "rounding": {
+        "decimal_places": 2,
+        "mode": "half_up"
+      },
+      "early_redemption_terms": {
+        "interest": "lost",
+        "principal": "returned",
+        "confirmed": true
+      },
+      "insurance_status": "insured",
+      "valid_from": "2026-12-16",
+      "valid_to": "2027-12-31"
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import AccountsView from './components/AccountsView.vue'
+import AutomationView from './components/AutomationView.vue'
+import BalanceView from './components/BalanceView.vue'
 import BatchDetail from './components/BatchDetail.vue'
 import BatchesList from './components/BatchesList.vue'
 import ComparisonView from './components/ComparisonView.vue'
@@ -9,9 +11,18 @@ import ExperimentsList from './components/ExperimentsList.vue'
 import GlossaryView from './components/GlossaryView.vue'
 import OutOfSampleView from './components/OutOfSampleView.vue'
 import RobustnessView from './components/RobustnessView.vue'
+import SavingsView from './components/SavingsView.vue'
 import { usePreferences } from './preferences'
 
-type View = 'experiments' | 'batches' | 'compare' | 'accounts' | 'guide'
+type View =
+  | 'experiments'
+  | 'batches'
+  | 'compare'
+  | 'savings'
+  | 'accounts'
+  | 'balance'
+  | 'automation'
+  | 'guide'
 type ResearchCheck = 'oos' | 'robustness' | null
 
 const view = ref<View>('experiments')
@@ -43,8 +54,23 @@ function showCompare() {
   resetSelection()
 }
 
+function showSavings() {
+  view.value = 'savings'
+  resetSelection()
+}
+
 function showAccounts() {
   view.value = 'accounts'
+  resetSelection()
+}
+
+function showBalance() {
+  view.value = 'balance'
+  resetSelection()
+}
+
+function showAutomation() {
+  view.value = 'automation'
   resetSelection()
 }
 
@@ -86,8 +112,17 @@ function openCheck(check: Exclude<ResearchCheck, null>, name: string) {
           <button type="button" :aria-pressed="view === 'compare'" :class="{ active: view === 'compare' }" @click="showCompare">
             {{ t('compare.title') }}
           </button>
+          <button type="button" :aria-pressed="view === 'savings'" :class="{ active: view === 'savings' }" @click="showSavings">
+            {{ t('savings.title') }}
+          </button>
           <button type="button" :aria-pressed="view === 'accounts'" :class="{ active: view === 'accounts' }" @click="showAccounts">
             {{ t('accounts.title') }}
+          </button>
+          <button type="button" :aria-pressed="view === 'balance'" :class="{ active: view === 'balance' }" @click="showBalance">
+            {{ t('balance.title') }}
+          </button>
+          <button type="button" :aria-pressed="view === 'automation'" :class="{ active: view === 'automation' }" @click="showAutomation">
+            {{ t('automation.title') }}
           </button>
           <button type="button" :aria-pressed="view === 'guide'" :class="{ active: view === 'guide' }" @click="showGuide">
             {{ t('guide.title') }}
@@ -179,7 +214,10 @@ function openCheck(check: Exclude<ResearchCheck, null>, name: string) {
       />
     </template>
     <ComparisonView v-else-if="view === 'compare'" />
+    <SavingsView v-else-if="view === 'savings'" />
     <AccountsView v-else-if="view === 'accounts'" />
+    <BalanceView v-else-if="view === 'balance'" />
+    <AutomationView v-else-if="view === 'automation'" />
     <GlossaryView v-else />
   </main>
 </template>

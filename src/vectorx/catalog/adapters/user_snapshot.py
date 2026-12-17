@@ -65,9 +65,18 @@ DOCUMENTED_SOURCES = frozenset({"SRC-001", "SRC-003", "SRC-005"})
 
 _DEPOSIT_FIELD_CODES = {
     "currency": "FLD-001",
+    "variant_code": "FLD-002",
+    "min_amount": "FLD-003",
+    "max_amount": "FLD-004",
+    "term_days": "FLD-005",
     "annual_rate": "FLD-011",
     "year_basis": "FLD-012",
     "capitalization": "FLD-013",
+    "accrual_method": "FLD-006",
+    "payout_date_rule": "FLD-007",
+    "fees": "FLD-008",
+    "availability_terms": "FLD-009",
+    "rounding": "FLD-019",
     "early_redemption_amount": "FLD-015",
     "insurance_status": "FLD-016",
 }
@@ -190,6 +199,33 @@ def _optional_decimal(item: dict, key: str, context: str) -> Decimal | None:
     return parse_decimal(raw)
 
 
+def _optional_str(item: dict, key: str, context: str) -> str | None:
+    raw = item.get(key)
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not raw:
+        raise CatalogError(SNAPSHOT_INVALID, f"{context}: invalid {key}")
+    return raw
+
+
+def _optional_dict(item: dict, key: str, context: str) -> dict | None:
+    raw = item.get(key)
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise CatalogError(SNAPSHOT_INVALID, f"{context}: {key} must be an object")
+    return raw
+
+
+def _optional_positive_int(item: dict, key: str, context: str) -> int | None:
+    raw = item.get(key)
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+        raise CatalogError(SNAPSHOT_INVALID, f"{context}: {key} must be a positive int")
+    return raw
+
+
 def _parse_deposit(item: dict, index: int) -> DepositTermsInput:
     context = f"deposit_terms[{index}]"
     insurance_raw = item.get("insurance_status", InsuranceStatus.UNKNOWN.value)
@@ -207,11 +243,20 @@ def _parse_deposit(item: dict, index: int) -> DepositTermsInput:
     return DepositTermsInput(
         bank_name=_required_str(item, "bank", context),
         product_name=_required_str(item, "product", context),
+        variant_code=_optional_str(item, "variant_code", context),
         currency=_required_str(item, "currency", context),
+        min_amount=_optional_decimal(item, "min_amount", context),
+        max_amount=_optional_decimal(item, "max_amount", context),
         annual_rate=_optional_decimal(item, "annual_rate", context),
         year_basis=year_basis_raw,
-        capitalization=item.get("capitalization"),
-        early_redemption_terms=item.get("early_redemption_terms"),
+        term_days=_optional_positive_int(item, "term_days", context),
+        accrual_method=_optional_str(item, "accrual_method", context),
+        payout_date_rule=_optional_str(item, "payout_date_rule", context),
+        capitalization=_optional_dict(item, "capitalization", context),
+        fees=_optional_dict(item, "fees", context),
+        availability_terms=_optional_dict(item, "availability_terms", context),
+        rounding=_optional_dict(item, "rounding", context),
+        early_redemption_terms=_optional_dict(item, "early_redemption_terms", context),
         insurance_status=insurance,
         valid_from=_required_date(item, "valid_from", context),
         valid_to=_optional_date(item, "valid_to", context),
@@ -405,11 +450,48 @@ def _ofz_field_values(terms: tuple[OfzTermsInput, ...]) -> tuple[FieldValueInput
 def _deposit_field_values(terms: tuple[DepositTermsInput, ...]) -> tuple[FieldValueInput, ...]:
     values: list[FieldValueInput] = []
     for index, term in enumerate(terms):
-        ref = f"deposit_terms:{term.bank_name}/{term.product_name}"
+        ref = f"deposit_terms:{term.bank_name}/{term.product_name}/{term.variant_code or '-'}"
         kind = "deposit_terms"
         values.append(
             FieldValueInput(kind, ref, _DEPOSIT_FIELD_CODES["currency"], value_text=term.currency)
         )
+        if term.variant_code is not None:
+            values.append(
+                FieldValueInput(
+                    kind,
+                    ref,
+                    _DEPOSIT_FIELD_CODES["variant_code"],
+                    value_text=term.variant_code,
+                )
+            )
+        for code, amount in (("min_amount", term.min_amount), ("max_amount", term.max_amount)):
+            if amount is not None:
+                values.append(
+                    FieldValueInput(
+                        kind,
+                        ref,
+                        _DEPOSIT_FIELD_CODES[code],
+                        value_numeric=amount,
+                        currency=term.currency,
+                    )
+                )
+        if term.term_days is not None:
+            values.append(
+                FieldValueInput(
+                    kind,
+                    ref,
+                    _DEPOSIT_FIELD_CODES["term_days"],
+                    value_numeric=Decimal(term.term_days),
+                )
+            )
+        for code, text in (
+            ("accrual_method", term.accrual_method),
+            ("payout_date_rule", term.payout_date_rule),
+        ):
+            if text is not None:
+                values.append(
+                    FieldValueInput(kind, ref, _DEPOSIT_FIELD_CODES[code], value_text=text)
+                )
         values.append(
             FieldValueInput(
                 kind,
@@ -439,6 +521,17 @@ def _deposit_field_values(terms: tuple[DepositTermsInput, ...]) -> tuple[FieldVa
                     value_text=str(sorted(term.capitalization.items())),
                 )
             )
+        for code, payload in (
+            ("fees", term.fees),
+            ("availability_terms", term.availability_terms),
+            ("rounding", term.rounding),
+        ):
+            if payload is not None:
+                values.append(
+                    FieldValueInput(
+                        kind, ref, _DEPOSIT_FIELD_CODES[code], value_text=str(payload)
+                    )
+                )
         early = (term.early_redemption_terms or {}).get("early_redemption_amount")
         if early is not None:
             values.append(

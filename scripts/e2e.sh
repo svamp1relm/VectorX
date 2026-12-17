@@ -17,6 +17,9 @@ export E2E_WEB_URL="http://127.0.0.1:${VECTORX_WEB_PORT}"
 
 cleanup() {
   "$ROOT_DIR/scripts/demo-down.sh" >/dev/null 2>&1 || true
+  # E2E uses a dedicated compose project; unlike the demo stack, its database
+  # volume is ephemeral so global stop state cannot leak into the next run.
+  docker compose down -v >/dev/null 2>&1 || true
 }
 cleanup
 trap cleanup EXIT

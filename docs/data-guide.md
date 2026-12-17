@@ -23,12 +23,60 @@ Gap detection поддерживается библиотекой через exp
 
 ## Источники данных
 
-Единственный production source — `CsvDataSource`. Встроенные BTC/ETH/SOL 1h CSV являются локальными
+Локальный/legacy source — `CsvDataSource`. Встроенные BTC/ETH/SOL 1h CSV являются локальными
 снимками, не live-feed. Обновление данных означает новый файл/снимок и новый content hash.
+Продуктовый режим этапа 6 использует `research_market_data_snapshots`: пользователь явно
+импортирует проверенный CSV через `/research/market-data`, API валидирует OHLCV, сохраняет
+нормализованные свечи и SHA-256 исходного content. Прямых биржевых адаптеров и live-feed нет.
+
+## Каталог вкладов пилота
+
+Пилот сбережений использует те же принципы версионированных снимков: `content_hash`,
+`as_of`/`received_at`, source code, документ, статусы качества и history of superseded
+versions. Общие условия банков публикуются отдельной записью
+`deposit_publications`; импорт, проверка и доступ к сравнению не одно и то же действие.
+Расширение схемы вкладов пилота подняло `normalization_version` каталога до `1.1.0`.
+
+Личный ввод участника (`SRC-010`) и синтетический набор
+`configs/savings-pilot/demo-deposit-catalog.json` не становятся общими условиями банков.
+Демо-набор помечен `"demo": true`, доступен команде
+`vectorx savings-pilot seed-demo` только в development/test и загружается
+`scripts/seed_demo.sh`. Реальные источники и операторы фиксируются в реестре пилота
+до допуска данных.
+
+Сравнение пилота выбирает версию, действующую на дату открытия, и проверяет её
+freshness на текущую дату. Будущая версия не скрывает действующую до начала
+своего срока. Основной расчёт — `MTH-SAV-CMP-001` v1.0.0 поверх методов
+`MTH-DEP-001`/`MTH-DEP-002`; при договорном округлении метод возвращает версию
+1.1.0. Результат приводится до налога, налог остаётся неизвестным.
 
 `CsvDataSource.load_with_version()` читает один byte snapshot, из которого получает одновременно candles
 и SHA-256. Runner использует этот метод, поэтому `data_version` соответствует именно обработанным bytes.
 При historical API лимит candles проверяется во время чтения.
+
+## Stored market-data snapshots
+
+POST `/research/market-data` требует:
+
+- `symbol` и `timeframe`;
+- `market`: `equities` или `crypto` (`crypto` помечен experimental);
+- `source_code`: `SRC-010` (пользовательский проверенный снимок) или `SRC-011`
+  (CSV research kernel);
+- `calendar_id`: для v1 — `MOEX`/`user-managed` для акций или `24x7`/`user-managed`
+  для криптовалют;
+- timezone-aware `as_of`;
+- исходный CSV `content`.
+
+Снимок привязан к владельцу в auth-режиме; чужой или отсутствующий id возвращает 404.
+Historical spec ссылается на него как `data.source="snapshot"` + `data.snapshot_id`.
+Эксперимент хранит content hash в `data_version`; повторный запуск того же spec
+загружает ту же версию снимка.
+
+Sandbox-автоматизация этапа 7 использует только эти же stored snapshots. Отдельных
+live-данных, market-data polling или биржевых API не появляется. Конфигурация хранит
+`snapshot_id`, allowed symbols и `max_data_age_minutes`; команда блокируется, если
+снимок старше разрешённого возраста. В journal и ордере сохраняются `signal_id`,
+`source_data_version` (content hash), время сигнала и время исполнения по open `t+1`.
 
 ## CSV sandbox в HTTP API
 
@@ -54,6 +102,6 @@ UTC ISO 8601; сам API по-прежнему требует явный timezon
 
 ## Версионирование и замена данных
 
-Не перезаписывайте файл молча, если нужно сравнивать эксперименты между собой: content hash изменится,
+Не перезаписывайте файл или снимок молча, если нужно сравнивать эксперименты между собой: content hash изменится,
 и это будет видно в provenance. Для повторяемых исследований храните исходные снимки и фиксируйте путь,
 hash и spec в export.

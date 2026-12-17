@@ -26,13 +26,14 @@ const historicalDetail: ExperimentDetail = {
   duration: 0.01,
   experiment_version: 1,
   code_version: 'unknown',
+  data_version: null,
   spec: {
     type: 'historical_backtest',
     name: 'btc_1h_ma_crossover',
     seed: 0,
     runs: 1,
-    data: { source: 'csv', path: 'data.csv', symbol: 'BTCUSDT', timeframe: '1h' },
-    strategy: { type: 'moving_average_crossover', fast_period: 10, slow_period: 30, stop_loss_pct: 0.01 },
+    data: { source: 'csv', path: 'data.csv', symbol: 'BTCUSDT', timeframe: '1h', snapshot_id: null },
+    strategy: { type: 'moving_average_crossover', version: 1, fast_period: 10, slow_period: 30, stop_loss_pct: 0.01 },
     portfolio: { initial_capital: 10_000, risk_per_trade: 0.01, commission: 0, slippage: 0 },
     storage: { store_trades: true },
   },
@@ -69,6 +70,8 @@ const comparison = {
 }
 
 const oosResult: OutOfSampleResult = {
+  source_data_version: 'datahash',
+  data_start: '2024-01-01T00:00:00Z',
   train: {
     name: 'train', seed: 0, runs: 1, status: 'completed',
     spec: historicalDetail.spec, summary: historicalDetail.summary,

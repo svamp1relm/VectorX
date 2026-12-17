@@ -22,7 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from vectorx.storage.postgres.models import Base
 
@@ -163,13 +163,22 @@ class DepositTermsRow(Base):
         ForeignKey("banks.id", ondelete="RESTRICT"), nullable=False
     )
     product_name: Mapped[str] = mapped_column(String, nullable=False)
+    variant_code: Mapped[str | None] = mapped_column(String, nullable=True)
     owner_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     currency: Mapped[str] = mapped_column(String, nullable=False)
+    min_amount: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    max_amount: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     annual_rate: Mapped[Decimal | None] = mapped_column(RATE, nullable=True)
     year_basis: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    term_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    accrual_method: Mapped[str | None] = mapped_column(String, nullable=True)
+    payout_date_rule: Mapped[str | None] = mapped_column(String, nullable=True)
     capitalization: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    fees: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    availability_terms: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    rounding: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     early_redemption_terms: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     insurance_status: Mapped[str] = mapped_column(String, nullable=False, default="unknown")
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -182,6 +191,33 @@ class DepositTermsRow(Base):
         ForeignKey("deposit_terms.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    bank: Mapped[BankRow] = relationship(lazy="selectin")
+
+
+class DepositPublicationRow(Base):
+    """Explicit operator publication of one immutable deposit version."""
+
+    __tablename__ = "deposit_publications"
+    __table_args__ = (
+        UniqueConstraint("deposit_terms_id", name="uq_deposit_publications_terms"),
+        Index("ix_deposit_publications_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    deposit_terms_id: Mapped[int] = mapped_column(
+        ForeignKey("deposit_terms.id", ondelete="CASCADE"), nullable=False
+    )
+    published_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retired_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String, nullable=False, default="active")
+    reason: Mapped[str] = mapped_column(String, nullable=False, default="")
 
 
 class OfzTermsRow(Base):

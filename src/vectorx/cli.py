@@ -29,6 +29,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     run_due_parser.add_argument("--limit", type=int, default=10, help="Max jobs per pass")
 
+    savings_parser = subparsers.add_parser(
+        "savings-pilot", help="Closed savings pilot utilities"
+    )
+    savings_subparsers = savings_parser.add_subparsers(
+        dest="savings_command", required=True
+    )
+    seed_demo_parser = savings_subparsers.add_parser(
+        "seed-demo", help="Import and publish the isolated synthetic deposit catalog"
+    )
+    seed_demo_parser.add_argument(
+        "--file",
+        type=Path,
+        default=Path("configs/savings-pilot/demo-deposit-catalog.json"),
+        help="Raw demo snapshot JSON",
+    )
+
     return parser
 
 
@@ -103,6 +119,22 @@ def _build_connections_service(engine):
     )
 
 
+def _build_balance_service(engine):
+    """Wire the target-balance contour (stage 5) for the daily `balance_eval`
+    job: deviation signals of every active config."""
+    from vectorx.balance.service import BalanceService
+    from vectorx.catalog.service import CatalogService
+    from vectorx.storage.postgres.account_repository import PostgresAccountsRepository
+    from vectorx.storage.postgres.balance_repository import PostgresBalanceRepository
+    from vectorx.storage.postgres.catalog_repository import PostgresCatalogRepository
+
+    return BalanceService(
+        PostgresBalanceRepository(engine),
+        PostgresAccountsRepository(engine),
+        tax_rules=CatalogService(PostgresCatalogRepository(engine)),
+    )
+
+
 def _jobs_run_due_command(limit: int) -> int:
     db_url = _require_database_url()
 
@@ -123,7 +155,9 @@ def _jobs_run_due_command(limit: int) -> int:
     try:
         connections = _build_connections_service(engine)
         summary = build_default_runner(
-            PostgresJobRepository(engine), connections=connections
+            PostgresJobRepository(engine),
+            connections=connections,
+            balance=_build_balance_service(engine),
         ).run_due(limit=limit)
     finally:
         engine.dispose()
@@ -138,6 +172,59 @@ def _jobs_run_due_command(limit: int) -> int:
     return 0
 
 
+def _seed_savings_demo_command(path: Path) -> int:
+    """Seed the isolated demo catalog; never allowed in staging/production."""
+    from vectorx.environments import Environment, current_environment
+
+    if current_environment() not in (Environment.DEVELOPMENT, Environment.TEST):
+        raise SystemExit(
+            "savings-pilot seed-demo is available only in development/test environments"
+        )
+    db_url = _require_database_url()
+
+    try:
+        from sqlalchemy import create_engine
+
+        from vectorx.catalog.service import CatalogService
+        from vectorx.storage.postgres.catalog_repository import PostgresCatalogRepository
+    except ImportError as exc:
+        print(
+            "PostgreSQL support is not installed. Install it with: "
+            "pip install -e '.[postgres]'",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+
+    content = path.read_text(encoding="utf-8")
+    engine = create_engine(db_url)
+    try:
+        service = CatalogService(PostgresCatalogRepository(engine))
+        snapshot = service.import_snapshot(
+            "SRC-003",
+            content,
+            owner_id=None,
+            description="Синтетический демо-каталог пилота сбережений",
+        )
+        terms = [
+            point.value
+            for point in service.list_deposit_terms(owner_scope=None)
+            if point.value is not None and point.value.snapshot_id == snapshot.id
+        ]
+        publications = [
+            service.publish_deposit_terms(
+                term.id, operator_id=None, allow_demo=True
+            )
+            for term in terms
+        ]
+    finally:
+        engine.dispose()
+
+    print(f"snapshot_id: {snapshot.id}")
+    print(f"published_terms: {len(publications)}")
+    print("demo: true")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
@@ -145,5 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         return _run_command(args.config)
     if args.command == "jobs" and args.jobs_command == "run-due":
         return _jobs_run_due_command(args.limit)
+    if args.command == "savings-pilot" and args.savings_command == "seed-demo":
+        return _seed_savings_demo_command(args.file)
 
     raise SystemExit(f"unknown command: {args.command}")

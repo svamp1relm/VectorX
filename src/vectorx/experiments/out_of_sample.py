@@ -5,11 +5,13 @@ from datetime import datetime
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, model_validator
 
+from vectorx.core.errors import InvalidMarketDataError
 from vectorx.core.types import OutOfSampleComparisonResult
 from vectorx.experiments.runner import ExperimentResult, run_experiment
 from vectorx.experiments.spec import HistoricalBacktestExperimentSpec
 from vectorx.marketdata.csv_source import CsvDataSource, compute_market_data_content_version
 from vectorx.marketdata.slicing import slice_market_data
+from vectorx.marketdata.types import MarketData
 from vectorx.marketdata.validation import validate_market_data
 from vectorx.statistics.expectancy_comparison import (
     build_expectancy_snapshot_from_run_metrics,
@@ -59,13 +61,26 @@ class OutOfSampleResult:
 
 
 def run_out_of_sample(
-    spec: OutOfSampleSpec, *, reference_risk_fraction: float = 0.01
+    spec: OutOfSampleSpec,
+    *,
+    reference_risk_fraction: float = 0.01,
+    market_data: MarketData | None = None,
+    source_data_version: str | None = None,
 ) -> OutOfSampleResult:
     """Run train/test with pre-range indicators warm-up and compare expectancy."""
-    data_source = CsvDataSource(
-        path=spec.base.data.path, symbol=spec.base.data.symbol, timeframe=spec.base.data.timeframe
-    )
-    market_data, source_data_version = data_source.load_with_version()
+    if market_data is None:
+        if spec.base.data.source == "snapshot":
+            raise InvalidMarketDataError(
+                "snapshot market data must be loaded before run_out_of_sample is called"
+            )
+        data_source = CsvDataSource(
+            path=spec.base.data.path,
+            symbol=spec.base.data.symbol,
+            timeframe=spec.base.data.timeframe,
+        )
+        market_data, source_data_version = data_source.load_with_version()
+    elif source_data_version is None:
+        raise ValueError("source_data_version is required with market_data")
     validate_market_data(market_data)
 
     slice_market_data(market_data, spec.train_start, spec.train_end)

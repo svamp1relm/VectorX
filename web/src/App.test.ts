@@ -86,11 +86,20 @@ describe('App', () => {
     expect(wrapper.findComponent({ name: 'ExperimentsList' }).exists()).toBe(false)
   })
 
-  it('opens the accounts view from the main navigation', async () => {
+  it('opens the savings pilot view from the main navigation', async () => {
     const wrapper = mount(App)
     const viewSwitch = wrapper.get('[data-testid="view-switch"]')
 
     await viewSwitch.findAll('button')[3].trigger('click')
+
+    expect(wrapper.findComponent({ name: 'SavingsView' }).exists()).toBe(true)
+  })
+
+  it('opens the accounts view from the main navigation', async () => {
+    const wrapper = mount(App)
+    const viewSwitch = wrapper.get('[data-testid="view-switch"]')
+
+    await viewSwitch.findAll('button')[4].trigger('click')
 
     expect(wrapper.findComponent({ name: 'AccountsView' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'ExperimentsList' }).exists()).toBe(false)
@@ -100,11 +109,21 @@ describe('App', () => {
     const wrapper = mount(App)
     const viewSwitch = wrapper.get('[data-testid="view-switch"]')
 
-    await viewSwitch.findAll('button')[4].trigger('click')
+    await viewSwitch.findAll('button')[7].trigger('click')
 
     expect(wrapper.findComponent({ name: 'GlossaryView' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'OutOfSampleView' }).exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'RobustnessView' }).exists()).toBe(false)
+  })
+
+  it('opens sandbox automation from the main navigation', async () => {
+    const wrapper = mount(App)
+    const viewSwitch = wrapper.get('[data-testid="view-switch"]')
+
+    await viewSwitch.findAll('button')[6].trigger('click')
+
+    expect(wrapper.findComponent({ name: 'AutomationView' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'GlossaryView' }).exists()).toBe(false)
   })
 
   it('opens OOS in the context of the selected experiment and returns to its detail', async () => {

@@ -5,7 +5,8 @@ from dataclasses import replace
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from api.data_paths import secure_experiment_spec
-from api.dependencies import AuthContext, get_auth_context, get_repository
+from api.dependencies import AuthContext, get_auth_context, get_repository, get_research_service
+from api.research_runtime import run_experiment_with_research
 from api.routers.common import get_experiment_or_404
 from api.schemas import ExpectancyComparisonRequest
 from api.serialization import (
@@ -20,12 +21,12 @@ from api.serialization import (
 )
 from vectorx.core.errors import AnalysisUnavailableError, ExperimentTooLargeError
 from vectorx.experiments.export import render_json_report, render_markdown_report
-from vectorx.experiments.runner import run_experiment
 from vectorx.experiments.spec import (
     ExperimentSpec,
     HistoricalBacktestExperimentSpec,
     MonteCarloExperimentSpec,
 )
+from vectorx.research.service import ResearchService
 from vectorx.statistics.expectancy_comparison import (
     build_expectancy_snapshot_from_run_metrics,
 )
@@ -46,8 +47,13 @@ def create_experiment(
     spec: ExperimentSpec,
     repo: PostgresExperimentRepository = Depends(get_repository),
     auth: AuthContext = Depends(get_auth_context),
+    research_service: ResearchService = Depends(get_research_service),
 ) -> dict:
-    result = run_experiment(secure_experiment_spec(spec))
+    result = run_experiment_with_research(
+        secure_experiment_spec(spec),
+        research_service,
+        owner_scope=auth.owner_scope,
+    )
     experiment_id = repo.save_experiment(result, owner_id=auth.owner_id_on_create)
     return experiment_detail_to_dict(experiment_id, result)
 
@@ -57,9 +63,14 @@ def rerun_experiment(
     experiment_id: int,
     repo: PostgresExperimentRepository = Depends(get_repository),
     auth: AuthContext = Depends(get_auth_context),
+    research_service: ResearchService = Depends(get_research_service),
 ) -> dict:
     existing = get_experiment_or_404(experiment_id, repo, owner_id=auth.owner_scope)
-    result = run_experiment(existing.spec)
+    result = run_experiment_with_research(
+        existing.spec,
+        research_service,
+        owner_scope=auth.owner_scope,
+    )
     new_id = repo.save_experiment(result, owner_id=auth.owner_id_on_create)
     return experiment_detail_to_dict(new_id, result)
 

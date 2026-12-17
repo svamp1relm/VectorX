@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from vectorx.catalog.errors import CatalogError, CatalogNotFoundError
-from vectorx.catalog.models import DataStatus
+from vectorx.catalog.models import DataStatus, PublicationStatus
 from vectorx.catalog.service import CatalogService
 from vectorx.storage.postgres.catalog_repository import PostgresCatalogRepository
 
@@ -29,6 +29,46 @@ def _import_user_snapshot(service: CatalogService, owner_id=None):
     return service.import_snapshot("SRC-010", content, owner_id=owner_id)
 
 
+def _official_deposit(**overrides):
+    terms = {
+        "bank": "Bank A",
+        "product": "Срочный вклад",
+        "variant_code": "bank-a-standard-181",
+        "currency": "RUB",
+        "min_amount": "10000",
+        "max_amount": "1000000",
+        "annual_rate": "0.18",
+        "year_basis": 365,
+        "term_days": 181,
+        "accrual_method": "simple",
+        "payout_date_rule": "maturity_date",
+        "fees": {"opening": "0", "service": "0", "confirmed": True},
+        "availability_terms": {"payout": "maturity_date", "confirmed": True},
+        "rounding": {"decimal_places": 2, "mode": "half_up"},
+        "early_redemption_terms": {"interest": "lost", "confirmed": True},
+        "valid_from": "2026-01-15",
+        "valid_to": "2026-04-01",
+    }
+    terms.update(overrides)
+    return {
+        "document": {
+            "url": "https://bank-a.example/deposit-181",
+            "date": "2026-01-15",
+            "version": "2026-01-15",
+        },
+        "deposit_terms": [terms],
+    }
+
+
+def _import_official(service: CatalogService, payload: dict):
+    return service.import_snapshot("SRC-003", json.dumps(payload), owner_id=None)
+
+
+def _current_terms(service: CatalogService):
+    points = service.list_deposit_terms(owner_scope=None)
+    return tuple(point.value for point in points if point.value is not None)
+
+
 def test_import_user_snapshot_stores_terms_with_provenance(service):
     snapshot = _import_user_snapshot(service)
     assert snapshot.status == DataStatus.OK
@@ -45,7 +85,7 @@ def test_import_user_snapshot_stores_terms_with_provenance(service):
     assert provenance is not None
     assert provenance.source_code == "SRC-010"
     assert provenance.snapshot_version == snapshot.content_hash
-    assert provenance.normalization_version == "1.0.0"
+    assert provenance.normalization_version == "1.1.0"
 
 
 def test_reimport_is_idempotent_and_read_is_deterministic(service):
@@ -307,3 +347,203 @@ def test_stale_by_freshness_threshold(service, clean_postgres_engine):
     points = later_service.list_deposit_terms(owner_scope=None)
     assert points[0].status == DataStatus.STALE
     assert points[0].value is None
+
+
+def test_operator_publication_is_visible_to_two_participants(service):
+    snapshot = _import_official(service, _official_deposit())
+    assert snapshot.status == DataStatus.OK
+    terms = _current_terms(service)
+    assert len(terms) == 1
+
+    publication = service.publish_deposit_terms(terms[0].id, operator_id=None)
+    assert publication.status == PublicationStatus.ACTIVE
+    repeat = service.publish_deposit_terms(terms[0].id, operator_id=None)
+    assert repeat.id == publication.id
+    assert repeat.published_at == publication.published_at
+
+    for owner_id in (1, 2):
+        points = service.list_pilot_deposit_terms(
+            owner_scope=owner_id, on_date=date(2026, 1, 20)
+        )
+        assert len(points) == 1
+        assert points[0].value is not None
+        assert points[0].value.variant_code == "bank-a-standard-181"
+
+
+def test_private_participant_terms_stay_private(service, clean_postgres_engine):
+    from sqlalchemy import text
+
+    with clean_postgres_engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, email, password_hash, role, is_active, created_at) "
+                          "VALUES (2, 'participant@example.com', 'x', 'user', true, :now)"),
+                     {"now": NOW})
+
+    public_snapshot = _import_official(service, _official_deposit())
+    assert public_snapshot.status == DataStatus.OK
+    public_terms = _current_terms(service)[0]
+    service.publish_deposit_terms(public_terms.id, operator_id=None)
+
+    private_payload = {
+        "document": {"date": "2026-01-16", "version": "personal"},
+        "deposit_terms": [
+            {
+                "bank": "My Bank",
+                "product": "Продление",
+                "variant_code": "my-bank-renewal",
+                "currency": "RUB",
+                "min_amount": "10000",
+                "max_amount": "1000000",
+                "annual_rate": "0.17",
+                "year_basis": 365,
+                "term_days": 181,
+                "accrual_method": "simple",
+                "payout_date_rule": "maturity_date",
+                "fees": {"opening": "0", "service": "0", "confirmed": True},
+                "availability_terms": {"payout": "maturity_date", "confirmed": True},
+                "rounding": {"decimal_places": 2, "mode": "half_up"},
+                "early_redemption_terms": {"interest": "lost", "confirmed": True},
+                "valid_from": "2026-01-16",
+            }
+        ],
+    }
+    service.import_snapshot("SRC-010", json.dumps(private_payload), owner_id=2)
+    private_terms = next(term for term in _current_terms(service) if term.owner_id == 2)
+
+    with pytest.raises(CatalogError) as excinfo:
+        service.publish_deposit_terms(private_terms.id, operator_id=None)
+    assert excinfo.value.reason == "PERSONAL_SOURCE_NOT_PUBLISHABLE"
+
+    own = service.list_pilot_deposit_terms(owner_scope=2, on_date=date(2026, 1, 20))
+    other = service.list_pilot_deposit_terms(owner_scope=1, on_date=date(2026, 1, 20))
+    assert len(own) == 2
+    assert len(other) == 1
+    assert {point.value.owner_id for point in own if point.value} == {None, 2}
+
+
+def test_publication_requires_complete_pilot_terms(service):
+    payload = _official_deposit(variant_code=None)
+    payload["deposit_terms"][0].pop("term_days")
+    _import_official(service, payload)
+    terms = _current_terms(service)[0]
+
+    with pytest.raises(CatalogError) as excinfo:
+        service.publish_deposit_terms(terms.id, operator_id=None)
+    assert excinfo.value.reason == "FIELD_REQUIRED"
+    assert "variant_code" in excinfo.value.detail
+    assert "term_days" in excinfo.value.detail
+
+
+def test_same_product_variants_and_future_version_do_not_hide_active_offer(service):
+    payload = _official_deposit()
+    payload["deposit_terms"].append(
+        _official_deposit(
+            variant_code="bank-a-premium-365",
+            annual_rate="0.20",
+            term_days=365,
+        )["deposit_terms"][0]
+    )
+    _import_official(service, payload)
+    variants = _current_terms(service)
+    assert len(variants) == 2
+    assert {term.variant_code for term in variants} == {
+        "bank-a-standard-181",
+        "bank-a-premium-365",
+    }
+    for term in variants:
+        service.publish_deposit_terms(term.id, operator_id=None)
+
+    future = _official_deposit(
+        annual_rate="0.19",
+        valid_from="2026-02-01",
+        valid_to="2026-05-01",
+    )
+    future["document"]["version"] = "2026-02-01"
+    future["document"]["date"] = "2026-02-01"
+    _import_official(service, future)
+    all_terms = [
+        term
+        for term in service.list_deposit_terms(owner_scope=None)
+        if term.value is not None
+    ]
+    future_terms = next(term.value for term in all_terms if term.value.version == 2)
+    service.publish_deposit_terms(future_terms.id, operator_id=None)
+
+    before = service.list_pilot_deposit_terms(owner_scope=1, on_date=date(2026, 1, 20))
+    after = service.list_pilot_deposit_terms(owner_scope=1, on_date=date(2026, 2, 2))
+    standard_before = [point.value for point in before if point.value.variant_code == "bank-a-standard-181"]
+    standard_after = [point.value for point in after if point.value.variant_code == "bank-a-standard-181"]
+    assert len(standard_before) == 1
+    assert standard_before[0].annual_rate == Decimal("0.18")
+    assert len(standard_after) == 1
+    assert standard_after[0].annual_rate == Decimal("0.19")
+    assert standard_after[0].version == 2
+    assert standard_after[0].supersedes_id == standard_before[0].id
+
+
+def test_stale_quarantined_and_unpublished_offers_have_clear_status(service, clean_postgres_engine):
+    from sqlalchemy import text
+
+    _import_official(service, _official_deposit())
+    terms = _current_terms(service)[0]
+    service.publish_deposit_terms(terms.id, operator_id=None)
+
+    with clean_postgres_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE data_sources SET admission = :a WHERE code = 'SRC-003'"),
+            {"a": json.dumps({"freshness_days": 1})},
+        )
+        conn.execute(
+            text("UPDATE snapshots SET received_at = received_at - interval '2 days'")
+        )
+    stale = service.list_pilot_deposit_terms(owner_scope=1, on_date=date(2026, 1, 20))
+    assert stale[0].status == DataStatus.STALE
+    assert stale[0].value is None
+    assert stale[0].reason == "STALE"
+
+    service.quarantine_snapshot(terms.snapshot_id, "manual review")
+    quarantined = service.list_pilot_deposit_terms(owner_scope=1, on_date=date(2026, 1, 20))
+    assert quarantined[0].status == DataStatus.QUARANTINED
+    assert quarantined[0].reason == "manual review"
+
+    retired = service.unpublish_deposit_terms(
+        terms.id, operator_id=None, reason="operator rollback"
+    )
+    assert retired.status == PublicationStatus.RETIRED
+    assert service.list_pilot_deposit_terms(owner_scope=1, on_date=date(2026, 1, 20)) == ()
+
+
+def test_demo_snapshot_is_not_publishable_as_general_bank_terms(service):
+    payload = _official_deposit()
+    payload["demo"] = True
+    snapshot = _import_official(service, payload)
+    terms = _current_terms(service)[0]
+
+    with pytest.raises(CatalogError) as excinfo:
+        service.publish_deposit_terms(terms.id, operator_id=None)
+    assert excinfo.value.reason == "DEMO_NOT_PUBLISHABLE"
+    assert snapshot.payload["demo"] is True
+
+    publication = service.publish_deposit_terms(
+        terms.id, operator_id=None, allow_demo=True
+    )
+    assert publication.status == PublicationStatus.ACTIVE
+
+
+def test_parallel_import_and_publication_do_not_duplicate(service):
+    from concurrent.futures import ThreadPoolExecutor
+
+    content = json.dumps(_official_deposit())
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        snapshots = list(
+            pool.map(lambda _: service.import_snapshot("SRC-003", content, owner_id=None), range(2))
+        )
+    assert snapshots[0].id == snapshots[1].id
+    assert len(service.list_snapshots(owner_scope=None)) == 1
+
+    terms = _current_terms(service)[0]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        publications = list(
+            pool.map(lambda _: service.publish_deposit_terms(terms.id, operator_id=None), range(2))
+        )
+    assert publications[0].id == publications[1].id
+    assert len(service.list_deposit_publications()) == 1

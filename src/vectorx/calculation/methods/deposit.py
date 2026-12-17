@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
 
 from vectorx.calculation.result import CalculationResult
@@ -13,6 +13,21 @@ DEP001_ID = "MTH-DEP-001"
 DEP002_ID = "MTH-DEP-002"
 DEP003_ID = "MTH-DEP-003"
 METHOD_VERSION = "1.0.0"
+ROUNDED_METHOD_VERSION = "1.1.0"
+
+
+@dataclass(frozen=True, slots=True)
+class RoundingPolicy:
+    """Contractual interest rounding; only explicit bank rules are allowed."""
+
+    decimal_places: int
+    mode: str = "half_up"
+
+    def quantize(self, amount: Decimal) -> Decimal:
+        if self.mode != "half_up":
+            raise ValueError(f"unsupported rounding mode: {self.mode}")
+        quantum = Decimal(1).scaleb(-self.decimal_places)
+        return amount.quantize(quantum, rounding=ROUND_HALF_UP)
 
 
 def simple_deposit(
@@ -23,6 +38,7 @@ def simple_deposit(
     year_basis: int,
     fee_amount: Decimal,
     tax_amount: Decimal | None,
+    rounding: RoundingPolicy | None = None,
 ) -> CalculationResult:
     """MTH-DEP-001: simple ACT/year_basis interest, no capitalization.
     `tax_amount=None` keeps the gross result and nulls the net one."""
@@ -33,11 +49,14 @@ def simple_deposit(
     gross_interest = CTX.multiply(
         CTX.multiply(principal, annual_rate), CTX.divide(Decimal(actual_days), Decimal(year_basis))
     )
+    if rounding is not None:
+        gross_interest = rounding.quantize(gross_interest)
+    method_version = ROUNDED_METHOD_VERSION if rounding is not None else METHOD_VERSION
     gross_ending = CTX.add(principal, gross_interest)
     if tax_amount is None:
         return CalculationResult.unavailable(
             DEP001_ID,
-            METHOD_VERSION,
+            method_version,
             TAX_UNKNOWN,
             {
                 "gross_interest": gross_interest,
@@ -52,7 +71,7 @@ def simple_deposit(
     net_return = CTX.divide(net_result, principal)
     return CalculationResult.ok(
         DEP001_ID,
-        METHOD_VERSION,
+        method_version,
         {
             "gross_interest": gross_interest,
             "gross_ending": gross_ending,
@@ -85,6 +104,7 @@ def capitalizing_deposit(
     principal: Decimal,
     year_basis: int,
     periods: Sequence[CapitalizationPeriod],
+    rounding: RoundingPolicy | None = None,
 ) -> CalculationResult:
     """MTH-DEP-002: per-period interest on the opening balance with dated
     additional flows; a negative balance is forbidden."""
@@ -101,6 +121,8 @@ def capitalizing_deposit(
             CTX.multiply(balance, period.annual_rate),
             CTX.divide(Decimal(period.actual_days), Decimal(year_basis)),
         )
+        if rounding is not None:
+            interest = rounding.quantize(interest)
         balance = CTX.add(balance, interest)
         total_interest = CTX.add(total_interest, interest)
         if period.event_order == EventOrder.ACCRUE_FIRST:
@@ -110,7 +132,7 @@ def capitalizing_deposit(
             return CalculationResult.error(DEP002_ID, METHOD_VERSION, INVALID_AMOUNT, "balance")
     return CalculationResult.ok(
         DEP002_ID,
-        METHOD_VERSION,
+        ROUNDED_METHOD_VERSION if rounding is not None else METHOD_VERSION,
         {"ending_balance": balance, "gross_interest": total_interest},
     )
 

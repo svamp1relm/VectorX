@@ -24,6 +24,7 @@ from vectorx.catalog.models import (
     Account,
     CalendarDay,
     DataSource,
+    DepositPublication,
     DepositTerms,
     FieldValue,
     Instrument,
@@ -98,6 +99,37 @@ class CatalogRepository(Protocol):
     def quarantine_snapshot(self, snapshot_id: int, reason: str) -> None: ...
 
     def list_current_deposit_terms(self, *, owner_scope: int | None) -> tuple[DepositTerms, ...]: ...
+
+    def get_deposit_terms(
+        self, deposit_terms_id: int, *, owner_scope: int | None
+    ) -> DepositTerms | None: ...
+
+    def list_pilot_deposit_terms(
+        self, *, owner_scope: int | None, on_date: date | None
+    ) -> tuple[DepositTerms, ...]: ...
+
+    def publish_deposit_terms(
+        self,
+        *,
+        deposit_terms_id: int,
+        operator_id: int | None,
+        now: datetime,
+    ) -> DepositPublication: ...
+
+    def unpublish_deposit_terms(
+        self,
+        *,
+        deposit_terms_id: int,
+        operator_id: int | None,
+        now: datetime,
+        reason: str,
+    ) -> DepositPublication: ...
+
+    def get_deposit_publication(
+        self, publication_id: int
+    ) -> DepositPublication | None: ...
+
+    def list_deposit_publications(self) -> tuple[DepositPublication, ...]: ...
 
     def list_current_metal_terms(self, *, owner_scope: int | None) -> tuple[MetalTerms, ...]: ...
 

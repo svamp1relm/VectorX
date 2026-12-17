@@ -13,8 +13,15 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from api.dependencies import AuthContext, get_auth_context, get_catalog_service
+from api.dependencies import (
+    AuthContext,
+    get_auth_context,
+    get_catalog_operator,
+    get_catalog_service,
+)
 from api.schemas import (
+    DepositPublicationRequest,
+    DepositUnpublicationRequest,
     QuarantineRequest,
     SnapshotImportRequest,
     TariffRuleRequest,
@@ -23,6 +30,7 @@ from api.schemas import (
 from vectorx.catalog.models import (
     Account,
     DataSource,
+    DepositPublication,
     DepositTerms,
     FieldValue,
     MetalTerms,
@@ -35,6 +43,7 @@ from vectorx.catalog.models import (
 )
 from vectorx.catalog.quality import DataPoint
 from vectorx.catalog.service import CatalogService
+from vectorx.identity.models import Role, User
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
@@ -108,17 +117,42 @@ def _deposit_terms(terms: DepositTerms) -> dict:
     return {
         "id": terms.id,
         "bank_id": terms.bank_id,
+        "bank_name": terms.bank_name,
         "product_name": terms.product_name,
+        "variant_code": terms.variant_code,
         "currency": terms.currency,
+        "min_amount": _decimal(terms.min_amount),
+        "max_amount": _decimal(terms.max_amount),
         "annual_rate": _decimal(terms.annual_rate),
         "year_basis": terms.year_basis,
+        "term_days": terms.term_days,
+        "accrual_method": terms.accrual_method,
+        "payout_date_rule": terms.payout_date_rule,
         "capitalization": terms.capitalization,
+        "fees": terms.fees,
+        "availability_terms": terms.availability_terms,
+        "rounding": terms.rounding,
         "early_redemption_terms": terms.early_redemption_terms,
         "insurance_status": terms.insurance_status.value,
         "valid_from": terms.valid_from.isoformat(),
         "valid_to": terms.valid_to.isoformat() if terms.valid_to else None,
         "version": terms.version,
         "snapshot_id": terms.snapshot_id,
+    }
+
+
+def _deposit_publication(publication: DepositPublication) -> dict:
+    return {
+        "id": publication.id,
+        "deposit_terms_id": publication.deposit_terms_id,
+        "published_by": publication.published_by,
+        "published_at": publication.published_at.isoformat(),
+        "retired_at": publication.retired_at.isoformat()
+        if publication.retired_at
+        else None,
+        "retired_by": publication.retired_by,
+        "status": publication.status.value,
+        "reason": publication.reason or None,
     }
 
 
@@ -224,10 +258,11 @@ def import_snapshot(
     auth: AuthContext = Depends(get_auth_context),
     service: CatalogService = Depends(get_catalog_service),
 ) -> dict:
+    common_catalog = auth.user is not None and auth.user.role == Role.ADMIN
     snapshot = service.import_snapshot(
         payload.source_code,
         payload.content,
-        owner_id=auth.owner_id_on_create,
+        owner_id=None if common_catalog else auth.owner_id_on_create,
         description=payload.description,
     )
     return _snapshot(snapshot)
@@ -277,6 +312,56 @@ def list_deposit_terms(
         _point(point, _deposit_terms(point.value) if point.value is not None else None)
         for point in service.list_deposit_terms(owner_scope=auth.owner_scope, on_date=on_date)
     ]
+
+
+@router.get("/pilot/deposit-terms")
+def list_pilot_deposit_terms(
+    on_date: date | None = None,
+    auth: AuthContext = Depends(get_auth_context),
+    service: CatalogService = Depends(get_catalog_service),
+) -> list[dict]:
+    return [
+        _point(point, _deposit_terms(point.value) if point.value is not None else None)
+        for point in service.list_pilot_deposit_terms(
+            owner_scope=auth.owner_scope, on_date=on_date
+        )
+    ]
+
+
+@router.get("/deposit-publications")
+def list_deposit_publications(
+    _operator: User = Depends(get_catalog_operator),
+    service: CatalogService = Depends(get_catalog_service),
+) -> list[dict]:
+    return [_deposit_publication(item) for item in service.list_deposit_publications()]
+
+
+@router.post("/deposit-publications", status_code=201)
+def publish_deposit_terms(
+    payload: DepositPublicationRequest,
+    operator: User = Depends(get_catalog_operator),
+    service: CatalogService = Depends(get_catalog_service),
+) -> dict:
+    publication = service.publish_deposit_terms(
+        payload.deposit_terms_id, operator_id=operator.id
+    )
+    return _deposit_publication(publication)
+
+
+@router.post("/deposit-publications/{publication_id}/unpublish")
+def unpublish_deposit_terms(
+    publication_id: int,
+    payload: DepositUnpublicationRequest,
+    operator: User = Depends(get_catalog_operator),
+    service: CatalogService = Depends(get_catalog_service),
+) -> dict:
+    publication = service.get_deposit_publication(publication_id)
+    updated = service.unpublish_deposit_terms(
+        publication.deposit_terms_id,
+        operator_id=operator.id,
+        reason=payload.reason,
+    )
+    return _deposit_publication(updated)
 
 
 @router.get("/metal-terms")

@@ -27,6 +27,13 @@ class DataStatus(str, Enum):
     QUARANTINED = "quarantined"
 
 
+class PublicationStatus(str, Enum):
+    """Explicit operator decision to make a common term visible to participants."""
+
+    ACTIVE = "active"
+    RETIRED = "retired"
+
+
 class AssetForm(str, Enum):
     """Legal form of a digital metal holding (FLD-030)."""
 
@@ -195,17 +202,31 @@ class Amortization:
 
 @dataclass(frozen=True, slots=True)
 class DepositTerms:
-    """Versioned deposit conditions (FLD-010–FLD-018). `annual_rate=None`
-    means the rate is `unknown` — calculation is then forbidden."""
+    """Versioned deposit conditions (FLD-010–FLD-018).
+
+    The savings-pilot fields stay nullable for legacy rows: migration never
+    invents missing contractual terms. A missing value blocks publication and
+    calculation rather than being substituted with a plausible one.
+    """
 
     id: int
     bank_id: int
+    bank_name: str
     product_name: str
+    variant_code: str | None
     owner_id: int | None
     currency: str
+    min_amount: Decimal | None
+    max_amount: Decimal | None
     annual_rate: Decimal | None
     year_basis: int | None
+    term_days: int | None
+    accrual_method: str | None
+    payout_date_rule: str | None
     capitalization: dict | None
+    fees: dict | None
+    availability_terms: dict | None
+    rounding: dict | None
     early_redemption_terms: dict | None
     insurance_status: InsuranceStatus
     valid_from: date
@@ -214,6 +235,20 @@ class DepositTerms:
     version: int
     supersedes_id: int | None
     created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class DepositPublication:
+    """One explicit publication of a versioned common deposit offer."""
+
+    id: int
+    deposit_terms_id: int
+    published_by: int | None
+    published_at: datetime
+    retired_at: datetime | None
+    retired_by: int | None
+    status: PublicationStatus
+    reason: str
 
 
 @dataclass(frozen=True, slots=True)

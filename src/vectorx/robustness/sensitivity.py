@@ -13,6 +13,7 @@ from functools import reduce
 from vectorx.experiments.runner import run_experiment
 from vectorx.experiments.spec import ExperimentSpec
 from vectorx.experiments.sweep import SweepSpec, generate_sweep_specs
+from vectorx.marketdata.types import MarketData
 from vectorx.statistics.risk_adjusted import compute_risk_adjusted_metrics
 
 
@@ -36,13 +37,18 @@ def _get_dotted(spec: ExperimentSpec, dotted_key: str):
     return reduce(getattr, dotted_key.split("."), spec)
 
 
-def run_sensitivity_analysis(sweep: SweepSpec) -> SensitivityResult:
+def run_sensitivity_analysis(
+    sweep: SweepSpec,
+    *,
+    market_data: MarketData | None = None,
+    data_version: str | None = None,
+) -> SensitivityResult:
     """Run every combination in `sweep.grid` and report expectancy/Sharpe for each."""
     specs = generate_sweep_specs(sweep)
 
     points = []
     for spec in specs:
-        result = run_experiment(spec)
+        result = run_experiment(spec, market_data=market_data, data_version=data_version)
         assert result.run_trades is not None  # sweep forces storage.store_trades=true
         r_multiples = [trade.r_multiple for run_trades in result.run_trades for trade in run_trades]
         net_r_multiples = [

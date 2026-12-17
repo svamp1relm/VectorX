@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -92,13 +92,24 @@ def clean_postgres_engine(postgres_engine: Engine) -> Engine:
         conn.exec_driver_sql(
             "TRUNCATE TABLE runs, experiments, experiment_batches, jobs, "
             "sessions, password_reset_tokens, audit_events, users, "
+            "balance_notification_prefs, balance_notifications, "
+            "balance_signal_decisions, balance_signals, balance_plans, "
+            "balance_classifications, balance_scope_accounts, balance_targets, "
+            "balance_config_versions, balance_configs, "
+            "research_strategy_selections, research_market_data_snapshots, "
+            "automation_events, automation_orders, automation_configs, "
+            "automation_global_stops, "
             "capital_import_rows, capital_imports, capital_fx_rates, "
             "capital_flows, capital_transfers, capital_connections, "
             "capital_reconciliations, "
             "capital_position_versions, capital_positions, capital_accounts, "
             "field_values, calendar_days, tariff_rules, tax_rules, quotes, "
-            "metal_terms, ofz_events, ofz_terms, deposit_terms, accounts, "
-            "instruments, brokers, banks, snapshots, source_documents "
+            "metal_terms, ofz_events, ofz_terms, deposit_publications, "
+            "deposit_terms, accounts, instruments, brokers, banks, "
+            "snapshots, source_documents "
             "RESTART IDENTITY CASCADE"
         )
+        # Source rows are preserved, but admission metadata is test data:
+        # reset it so a freshness test cannot leak into later requests.
+        conn.execute(text("UPDATE data_sources SET admission = NULL"))
     return postgres_engine

@@ -787,6 +787,15 @@ canvas {
     width: 100%;
     box-sizing: border-box;
   }
+
+  .savings-form,
+  .savings-manual {
+    grid-template-columns: 1fr;
+  }
+
+  .savings-form .primary-action {
+    justify-self: stretch;
+  }
 }
 
 @media (max-width: 440px) {
@@ -814,6 +823,77 @@ canvas {
 
 .comparison-table tbody tr {
   cursor: default;
+}
+
+.savings-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin-bottom: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 20px;
+}
+
+.savings-form label {
+  display: grid;
+  gap: 5px;
+}
+
+.savings-form label > span,
+.savings-manual legend {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.savings-form input,
+.savings-form select {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.savings-manual {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  padding: 16px;
+}
+
+.savings-manual legend {
+  padding: 0 5px;
+}
+
+.savings-manual .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.savings-manual .checkbox input {
+  width: auto;
+}
+
+.savings-group,
+.savings-unavailable {
+  margin-bottom: 30px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.savings-unavailable ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
 }
 
 .explanation-row td {
@@ -845,6 +925,64 @@ canvas {
 .reason-text {
   color: var(--muted);
   font-size: 0.9em;
+}
+
+.research-workspace {
+  margin-bottom: 42px;
+}
+
+.research-workspace__grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+}
+
+.research-workspace__panel {
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.research-workspace__panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.research-workspace__file {
+  display: grid;
+  gap: 6px;
+}
+
+.research-workspace__file input,
+.research-workspace__panel label > span {
+  font-weight: 600;
+}
+
+.research-workspace__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.research-workspace__metadata {
+  display: grid;
+  gap: 10px;
+}
+
+.research-workspace__metadata div {
+  display: grid;
+  gap: 2px;
+}
+
+.research-workspace__metadata dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .error-text {

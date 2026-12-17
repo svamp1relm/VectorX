@@ -41,10 +41,19 @@ class Admission:
 class DepositTermsInput:
     bank_name: str
     product_name: str
+    variant_code: str | None
     currency: str
+    min_amount: Decimal | None
+    max_amount: Decimal | None
     annual_rate: Decimal | None
     year_basis: int | None
+    term_days: int | None
+    accrual_method: str | None
+    payout_date_rule: str | None
     capitalization: dict | None
+    fees: dict | None
+    availability_terms: dict | None
+    rounding: dict | None
     early_redemption_terms: dict | None
     insurance_status: InsuranceStatus
     valid_from: date

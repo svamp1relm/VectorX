@@ -14,6 +14,47 @@ async function firstHistoricalExperimentId(request: APIRequestContext): Promise<
   return historical!.id
 }
 
+test('imports a snapshot, selects a strategy version and runs a historical study from the UI', async ({
+  page,
+}) => {
+  await page.goto('/')
+
+  await expect(page.getByTestId('research-workspace')).toContainText(
+    'not a forecast or promise of future returns',
+  )
+  await page.getByTestId('research-market').selectOption('crypto')
+  await page.getByTestId('research-symbol').fill('E2EUSDT')
+  await page.getByTestId('research-timeframe').fill('1h')
+  await page.getByTestId('research-as-of').fill('2024-01-01T05:00')
+  await page.getByTestId('research-market-content').fill(
+    'timestamp,open,high,low,close,volume\n' +
+      '2024-01-01T00:00:00Z,100,100,100,100,1000\n' +
+      '2024-01-01T01:00:00Z,100,100,100,100,1000\n' +
+      '2024-01-01T02:00:00Z,100,100,100,100,1000\n' +
+      '2024-01-01T03:00:00Z,100,100,100,100,1000\n' +
+      '2024-01-01T04:00:00Z,100,100,100,100,1000\n',
+  )
+  await page.getByTestId('market-data-form').getByRole('button', { name: 'Import snapshot' }).click()
+  await expect(page.getByTestId('research-snapshot-table')).toContainText('E2EUSDT')
+  await expect(page.getByTestId('research-snapshot-table')).toContainText('5')
+
+  await page.getByTestId('strategy-selection-confirm').check()
+  await page.getByTestId('strategy-selection-submit').click()
+  await expect(page.getByTestId('strategy-selection-note')).toContainText(
+    'automation is not authorized',
+  )
+
+  await page.getByTestId('experiment-name').fill('e2e snapshot study')
+  await page.getByTestId('research-run').click()
+  await expect(page.getByRole('heading', { name: 'What was tested' })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(page.getByTestId('total-trades-value')).toHaveText('0')
+  await expect(page.getByTestId('no-trades-note')).toContainText(
+    'trade-derived metrics are unavailable',
+  )
+})
+
 test('opens an experiment from the real PostgreSQL-backed list with the keyboard', async ({ page, request }) => {
   const id = await firstHistoricalExperimentId(request)
   await page.goto('/')

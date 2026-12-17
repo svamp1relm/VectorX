@@ -7,6 +7,7 @@ import pytest
 
 from vectorx.jobs.handlers import (
     AUDIT_RETENTION,
+    BALANCE_EVAL,
     SESSION_CLEANUP,
     build_default_runner,
 )
@@ -249,3 +250,33 @@ def test_periodic_spec_default_max_attempts(repo, clock):
     runner.run_due()
 
     assert repo.jobs["t:2026-12-05T12"].max_attempts == 3
+
+
+class _StubBalanceService:
+    def __init__(self):
+        self.calls = 0
+
+    def evaluate_all_active(self, *, on_date=None):
+        self.calls += 1
+        return {"configs_evaluated": 1, "signals_created": 2}
+
+
+def test_balance_eval_registered_with_balance_service(repo, clock):
+    balance = _StubBalanceService()
+    runner = build_default_runner(repo, now=clock, balance=balance)
+
+    runner.run_due()
+    assert balance.calls == 1
+    job = repo.jobs[f"{BALANCE_EVAL}:2026-12-05"]
+    assert job.status == JobStatus.DONE
+    assert job.result == {"configs_evaluated": 1, "signals_created": 2}
+
+    next_day = repo.jobs[f"{BALANCE_EVAL}:2026-12-06"]
+    assert next_day.status == JobStatus.PENDING
+    assert next_day.scheduled_at == datetime(2026, 12, 6, 0, 0, tzinfo=UTC)
+
+
+def test_balance_eval_not_registered_without_balance_service(repo, clock):
+    runner = build_default_runner(repo, now=clock)
+    runner.run_due()
+    assert not any(key.startswith(BALANCE_EVAL) for key in repo.jobs)

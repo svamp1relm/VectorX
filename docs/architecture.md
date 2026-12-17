@@ -6,8 +6,9 @@
 ## Назначение и границы
 
 VectorX — локальная исследовательская платформа для Monte Carlo и historical backtesting. Она не
-отправляет ордера и не подключается к биржам. FastAPI и Vue являются адаптерами над библиотекой,
-а не источниками предметной логики.
+отправляет реальные ордера и не подключается к брокерам или биржам. Этап 7 добавляет только
+локальный sandbox-контур автоматизации с явными go/no-go границами; production external execution
+заблокирован. FastAPI и Vue являются адаптерами над библиотекой, а не источниками предметной логики.
 
 ## Основной data flow
 
@@ -16,7 +17,7 @@ YAML / HTTP spec
        │
        ├── MonteCarloExperimentSpec ── derived RNG ── Trade[]
        │
-       └── HistoricalBacktestExperimentSpec ── CSV ── Strategy ── Trade[]
+       └── HistoricalBacktestExperimentSpec ── CSV / stored snapshot ── Strategy ── Trade[]
                                                                   │
                                       PortfolioSimulator ─────────┘
                                              │
@@ -38,12 +39,25 @@ YAML / HTTP spec
 - `src/vectorx/math/` — expectancy и общие R-функции.
 - `src/vectorx/simulation/` — Monte Carlo и портфельное sizing/equity.
 - `src/vectorx/marketdata/` — CSV snapshots, OHLCV validation, slicing, content hashes.
+- `src/vectorx/research/` — продуктовый контур этапа 6: версионированный каталог стратегий,
+  явный выбор версии, профили рынков и импорт user-owned OHLCV-снимков; контракт —
+  `ResearchRepository`, реализация в `storage/postgres/research_repository.py`.
+- `src/vectorx/automation/` — sandbox-контур этапа 7: явная конфигурация выбранной версии,
+  backend-generated сигнал по next-open, pre-trade лимиты, идемпотентные команды,
+  `BrokerAdapter` protocol и локальный `SandboxBrokerAdapter`; контракт —
+  `AutomationRepository`, реализация в `storage/postgres/automation_repository.py`.
 - `src/vectorx/identity/` — пользователи, сессии, восстановление доступа, audit (этап 1);
   контракт хранилища — `IdentityRepository`, реализация в `storage/postgres/`.
 - `src/vectorx/catalog/` — контур данных (этап 2): версионированные условия инструментов,
   снимки источников с provenance, детерминированная нормализация, статусы качества,
   версионированные налоговые/тарифные правила; контракт — `CatalogRepository`,
   реализация в `storage/postgres/catalog_repository.py`. Decimal-контракт ADR-NEXT-04.
+  Пилот сбережений переиспользует этот контур: договорные поля вклада остаются
+  versioned, а публикация общих условий — отдельная операция оператора.
+- `src/vectorx/savings/` — предметная логика пилота сбережений: сравнение
+  рублёвых вкладов на одну сумму, дату открытия и дату доступности. Расчёт
+  переиспользует `simple_deposit`/`capitalizing_deposit`, группирует строки по
+  дате окончания и не создаёт общего места между разными датами.
 - `src/vectorx/calculation/` — расчётный контур (этап 3): контракт результата
   (`ok | unavailable | error` + машинная причина), версионированные методики
   MTH-CORE/DEP/OFZ/MET, сравнение инструментов и детерминированный рейтинг
@@ -68,8 +82,13 @@ YAML / HTTP spec
 - `api/routers/experiments.py` — CRUD, runs/equity, analysis, comparison, export;
 - `api/routers/batches.py` — batches и sweep;
 - `api/routers/robustness.py` — OOS, sensitivity, walk-forward, block bootstrap;
+- `api/routers/research.py` — каталог стратегий, market-data snapshots и явный выбор версии;
+- `api/routers/automation.py` — sandbox-автоматизация: readiness, конфигурации,
+  команды, reconcile/cancel, стоп-кнопки и append-only journal;
 - `api/routers/catalog.py` — контур данных этапа 2: owner-scoped снимки, условия,
-  котировки, правила, календарь;
+  котировки, правила, календарь и операторская публикация пилотных вкладов;
+- `api/routers/savings.py` — HTTP-контракт пилота сбережений
+  `POST /savings-pilot/compare`; старый `/compare` не изменяется молча;
 - `api/routers/compare.py` — сравнение инструментов этапа 3: `POST /compare`
   (порядок вычисляет backend) и `POST /compare/early-exit` (what-if сценарий).
 
@@ -78,7 +97,10 @@ generic и не зависит от HTTP.
 
 ## PostgreSQL
 
-Сущности: `experiment_batches`, `experiments`, `runs`, `trades`.
+Сущности: `experiment_batches`, `experiments`, `runs`, `trades`,
+`research_market_data_snapshots`, `research_strategy_selections`,
+`automation_configs`, `automation_orders`, `automation_events`,
+`automation_global_stops`.
 
 - Частые метрики хранятся колонками, остальные данные — JSONB.
 - Raw trades создаются только при `storage.store_trades=true`.
@@ -86,6 +108,8 @@ generic и не зависит от HTTP.
 - Analysis читает один targeted SELECT: run index, gross R, net R.
 - Raw trades вставляются bounded chunks.
 - Batch и все его experiments записываются одной транзакцией.
+- Automation journal append-only; idempotency enforced by unique
+  `(config_id, idempotency_key)`.
 
 ## Версии и воспроизводимость
 
@@ -93,7 +117,7 @@ generic и не зависит от HTTP.
 - `experiment_version=2` — схема и execution/metrics семантика;
 - `analysis_version=2` — statistical/robustness алгоритмы;
 - `code_version` — Git HEAD + hash фактических source inputs;
-- `data_version` — SHA-256 именно обработанных CSV bytes;
+- `data_version` — SHA-256 обработанных CSV bytes (локальный файл или stored snapshot);
 - export содержит spec, summary, run results, source/data versions и dependency environment.
 
 Полное окружение прямых и транзитивных зависимостей фиксируется в `uv.lock`.
