@@ -120,6 +120,61 @@ class SavingsComparisonRequest(BaseModel):
     manual_offer: SavingsManualOfferRequest | None = None
 
 
+class SavingsDepositCreateRequest(BaseModel):
+    """A participant-confirmed deposit record. The request key is client-generated."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_key: str = Field(min_length=8, max_length=64, pattern=r"^\S+$")
+    bank_name: str = Field(min_length=1, max_length=255)
+    product_name: str = Field(default="", max_length=255)
+    amount: str = Field(min_length=1, max_length=64)
+    opening_date: date | None = None
+    maturity_date: date
+    deposit_terms_id: int | None = Field(default=None, ge=1)
+    note: str = Field(default="", max_length=1000)
+
+
+class SavingsDepositCorrectionRequest(BaseModel):
+    """Correction of a recorded deposit; history is appended, never rewritten."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bank_name: str = Field(min_length=1, max_length=255)
+    product_name: str = Field(default="", max_length=255)
+    amount: str = Field(min_length=1, max_length=64)
+    opening_date: date | None = None
+    maturity_date: date | None = None
+    deposit_terms_id: int | None = Field(default=None, ge=1)
+    note: str = Field(default="", max_length=1000)
+
+
+class SavingsDepositCloseRequest(BaseModel):
+    """Explicit confirmation that the participant closed the deposit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+    closed_on: date | None = None
+    reason: str = Field(default="", max_length=1000)
+
+
+class SavingsDepositExtensionRequest(BaseModel):
+    """One confirmed renewal: old history is preserved, a new record is created."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+    request_key: str = Field(min_length=8, max_length=64, pattern=r"^\S+$")
+    bank_name: str = Field(min_length=1, max_length=255)
+    product_name: str = Field(default="", max_length=255)
+    amount: str = Field(min_length=1, max_length=64)
+    opening_date: date | None = None
+    maturity_date: date
+    deposit_terms_id: int | None = Field(default=None, ge=1)
+    note: str = Field(default="", max_length=1000)
+
+
 class TaxRuleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

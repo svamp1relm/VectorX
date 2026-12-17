@@ -789,7 +789,8 @@ canvas {
   }
 
   .savings-form,
-  .savings-manual {
+  .savings-manual,
+  .savings-deposit-form {
     grid-template-columns: 1fr;
   }
 
@@ -834,6 +835,106 @@ canvas {
   border-radius: 12px;
   background: var(--surface);
   padding: 20px;
+}
+
+.savings-home {
+  margin-bottom: 26px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 20px;
+}
+
+.savings-home__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 14px 18px;
+}
+
+.savings-home__header h2 {
+  margin-bottom: 4px;
+}
+
+.savings-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.savings-home__summary {
+  margin: 16px 0 12px;
+  color: var(--muted);
+}
+
+.deposit-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deposit-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 16px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  padding: 14px 16px;
+}
+
+.deposit-list--overdue li {
+  border-color: var(--danger);
+}
+
+.deposit-list--closed li {
+  background: transparent;
+}
+
+.deposit-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.deposit-list p {
+  margin: 2px 0 0;
+}
+
+.deposit-history {
+  margin-top: 14px;
+}
+
+.savings-deposit-form h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.savings-deposit-form p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.savings-deposit-form__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .deposit-list li {
+    grid-template-columns: 1fr;
+  }
+
+  .deposit-list__actions {
+    justify-content: flex-start;
+  }
 }
 
 .savings-form label {

@@ -5,7 +5,7 @@ one amount, opening date and availability date, and never invents a common
 place for different maturity dates.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -13,12 +13,25 @@ from fastapi import APIRouter, Depends
 
 from api.dependencies import (
     AuthContext,
+    get_accounts_service,
     get_auth_context,
+    get_catalog_service,
     get_savings_comparison_service,
 )
-from api.schemas import SavingsComparisonRequest
+from api.schemas import (
+    SavingsComparisonRequest,
+    SavingsDepositCloseRequest,
+    SavingsDepositCorrectionRequest,
+    SavingsDepositCreateRequest,
+    SavingsDepositExtensionRequest,
+)
+from vectorx.accounts.models import SavingsDepositStatus, SavingsDepositView
+from vectorx.accounts.service import AccountsService
+from vectorx.catalog.errors import FIELD_REQUIRED, CatalogError
 from vectorx.catalog.money import parse_decimal
+from vectorx.catalog.service import CatalogService
 from vectorx.savings.comparison import (
+    PILOT_TIMEZONE,
     ManualDepositOffer,
     SavingsComparisonRow,
     SavingsComparisonService,
@@ -79,6 +92,7 @@ def _row(row: SavingsComparisonRow) -> dict[str, Any]:
     provenance = row.provenance
     return {
         "offer_key": row.offer_key,
+        "deposit_terms_id": row.deposit_terms_id,
         "source": row.source.value,
         "bank_name": row.bank_name,
         "product_name": row.product_name,
@@ -103,6 +117,76 @@ def _row(row: SavingsComparisonRow) -> dict[str, Any]:
         "entered_by_user": row.entered_by_user,
         "checked_at": _date(row.checked_at),
     }
+
+
+def _maturity_state(view: SavingsDepositView) -> str:
+    if view.deposit.status != SavingsDepositStatus.ACTIVE:
+        return view.deposit.status.value
+    if view.deposit.maturity_date is None:
+        return "unknown"
+    today = datetime.now(PILOT_TIMEZONE).date()
+    if view.deposit.maturity_date < today:
+        return "overdue"
+    if view.deposit.maturity_date == today:
+        return "today"
+    return "upcoming"
+
+
+def _deposit(view: SavingsDepositView) -> dict[str, Any]:
+    deposit = view.deposit
+    return {
+        "id": deposit.id,
+        "bank_name": view.account.organization,
+        "product_name": deposit.product_name,
+        "amount": str(view.current.quantity),
+        "currency": view.position.unit,
+        "opening_date": _date(deposit.opening_date),
+        "maturity_date": _date(deposit.maturity_date),
+        "status": deposit.status.value,
+        "maturity_state": _maturity_state(view),
+        "deposit_terms_id": deposit.deposit_terms_id,
+        "account_id": deposit.account_id,
+        "position_id": deposit.position_id,
+        "closed_at": (
+            deposit.closed_at.isoformat() if deposit.closed_at else None
+        ),
+        "closed_on": _date(deposit.closed_on),
+        "closed_reason": deposit.closed_reason or None,
+        "created_at": deposit.created_at.isoformat(),
+        "updated_at": deposit.updated_at.isoformat(),
+    }
+
+
+def _deposit_version(version) -> dict[str, Any]:
+    return {
+        "id": version.id,
+        "deposit_id": version.deposit_id,
+        "version": version.version,
+        "supersedes_id": version.supersedes_id,
+        "deposit_terms_id": version.deposit_terms_id,
+        "product_name": version.product_name,
+        "opening_date": _date(version.opening_date),
+        "maturity_date": _date(version.maturity_date),
+        "status": version.status.value,
+        "closed_on": _date(version.closed_on),
+        "reason": version.reason,
+        "created_at": version.created_at.isoformat(),
+    }
+
+
+def _require_published_offer(
+    deposit_terms_id: int, catalog: CatalogService
+) -> None:
+    active = {
+        publication.deposit_terms_id
+        for publication in catalog.list_deposit_publications()
+        if publication.status.value == "active"
+    }
+    if deposit_terms_id not in active:
+        raise CatalogError(
+            FIELD_REQUIRED,
+            f"deposit_terms_id {deposit_terms_id} is not an active published offer",
+        )
 
 
 @router.post("/compare")
@@ -158,3 +242,138 @@ def compare(
         "unavailable": [_row(row) for row in result.unavailable],
         "notes": list(result.notes),
     }
+
+
+@router.get("/deposits")
+def list_savings_deposits(
+    include_closed: bool = False,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+) -> list[dict[str, Any]]:
+    return [
+        _deposit(view)
+        for view in service.list_savings_deposits(
+            owner_scope=auth.owner_scope, include_closed=include_closed
+        )
+    ]
+
+
+@router.post("/deposits", status_code=201)
+def create_savings_deposit(
+    payload: SavingsDepositCreateRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+    catalog: CatalogService = Depends(get_catalog_service),
+) -> dict[str, Any]:
+    if payload.deposit_terms_id is not None:
+        _require_published_offer(payload.deposit_terms_id, catalog)
+    view = service.add_savings_deposit(
+        owner_id=auth.owner_id_on_create,
+        owner_scope=auth.owner_scope,
+        request_key=payload.request_key,
+        organization=payload.bank_name,
+        product_name=payload.product_name,
+        amount=payload.amount,
+        maturity_date=payload.maturity_date,
+        opening_date=payload.opening_date,
+        deposit_terms_id=payload.deposit_terms_id,
+        note=payload.note,
+    )
+    return _deposit(view)
+
+
+@router.get("/deposits/{deposit_id}")
+def get_savings_deposit(
+    deposit_id: int,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+) -> dict[str, Any]:
+    return _deposit(
+        service.get_savings_deposit(deposit_id, owner_scope=auth.owner_scope)
+    )
+
+
+@router.post("/deposits/{deposit_id}/corrections", status_code=201)
+def correct_savings_deposit(
+    deposit_id: int,
+    payload: SavingsDepositCorrectionRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+    catalog: CatalogService = Depends(get_catalog_service),
+) -> dict[str, Any]:
+    if payload.deposit_terms_id is not None:
+        _require_published_offer(payload.deposit_terms_id, catalog)
+    view = service.correct_savings_deposit(
+        deposit_id,
+        owner_scope=auth.owner_scope,
+        organization=payload.bank_name,
+        product_name=payload.product_name,
+        amount=payload.amount,
+        maturity_date=payload.maturity_date,
+        opening_date=payload.opening_date,
+        deposit_terms_id=payload.deposit_terms_id,
+        note=payload.note,
+    )
+    return _deposit(view)
+
+
+@router.post("/deposits/{deposit_id}/close")
+def close_savings_deposit(
+    deposit_id: int,
+    payload: SavingsDepositCloseRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+) -> dict[str, Any]:
+    view = service.close_savings_deposit(
+        deposit_id,
+        owner_scope=auth.owner_scope,
+        confirmed=payload.confirm,
+        closed_on=payload.closed_on,
+        reason=payload.reason,
+    )
+    return _deposit(view)
+
+
+@router.post("/deposits/{deposit_id}/extension", status_code=201)
+def extend_savings_deposit(
+    deposit_id: int,
+    payload: SavingsDepositExtensionRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+    catalog: CatalogService = Depends(get_catalog_service),
+) -> dict[str, Any]:
+    if payload.deposit_terms_id is not None:
+        _require_published_offer(payload.deposit_terms_id, catalog)
+    result = service.extend_savings_deposit(
+        deposit_id,
+        owner_id=auth.owner_id_on_create,
+        owner_scope=auth.owner_scope,
+        request_key=payload.request_key,
+        organization=payload.bank_name,
+        product_name=payload.product_name,
+        amount=payload.amount,
+        maturity_date=payload.maturity_date,
+        opening_date=payload.opening_date,
+        deposit_terms_id=payload.deposit_terms_id,
+        note=payload.note,
+        confirmed=payload.confirm,
+    )
+    return {
+        "old": _deposit(result.old),
+        "new": _deposit(result.new.view),
+        "created": result.new.created,
+    }
+
+
+@router.get("/deposits/{deposit_id}/history")
+def savings_deposit_history(
+    deposit_id: int,
+    auth: AuthContext = Depends(get_auth_context),
+    service: AccountsService = Depends(get_accounts_service),
+) -> list[dict[str, Any]]:
+    return [
+        _deposit_version(version)
+        for version in service.savings_deposit_history(
+            deposit_id, owner_scope=auth.owner_scope
+        )
+    ]

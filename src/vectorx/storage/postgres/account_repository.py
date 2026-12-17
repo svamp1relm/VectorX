@@ -11,9 +11,11 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from vectorx.accounts.models import (
+    MANUAL_SOURCE_CODE,
     Account,
     AccountKind,
     AccountStatus,
@@ -32,6 +34,14 @@ from vectorx.accounts.models import (
     Reconciliation,
     ReconciliationResolution,
     ReconciliationStatus,
+    SavingsDeposit,
+    SavingsDepositCorrectionInput,
+    SavingsDepositCreateInput,
+    SavingsDepositExtensionResult,
+    SavingsDepositStatus,
+    SavingsDepositVersion,
+    SavingsDepositView,
+    SavingsDepositWriteResult,
     Transfer,
     TransferStatus,
 )
@@ -40,6 +50,8 @@ from vectorx.accounts.valuation import FxRateRecord
 from vectorx.storage.postgres.account_models import (
     CapitalAccountRow,
     CapitalConnectionRow,
+    CapitalDepositRecordRow,
+    CapitalDepositRecordVersionRow,
     CapitalFlowRow,
     CapitalFxRateRow,
     CapitalImportItemRow,
@@ -49,6 +61,8 @@ from vectorx.storage.postgres.account_models import (
     CapitalReconciliationRow,
     CapitalTransferRow,
 )
+
+REQUEST_UNIQUE_CONSTRAINT = "uq_capital_deposit_records_request"
 
 
 def _owned(row_owner_id: int | None, scope_owner_id: int | None) -> bool:
@@ -265,6 +279,350 @@ class PostgresAccountsRepository:
                 .order_by(CapitalPositionVersionRow.version.desc())
             ).all()
             return tuple(_version_from_row(row) for row in rows)
+
+    # ---- savings-pilot deposit records (pilot step 3) -----------------------
+
+    def find_savings_deposit_by_request(
+        self, *, owner_id: int | None, request_key: str
+    ) -> SavingsDepositView | None:
+        with Session(self._engine) as session:
+            row = session.scalar(
+                select(CapitalDepositRecordRow).where(
+                    CapitalDepositRecordRow.owner_id == owner_id,
+                    CapitalDepositRecordRow.request_key == request_key,
+                )
+            )
+            return self._savings_view_from_session(session, row) if row else None
+
+    def insert_savings_deposit(
+        self, values: SavingsDepositCreateInput, *, now: datetime
+    ) -> SavingsDepositWriteResult:
+        with Session(self._engine) as session:
+            existing = self._find_deposit_request_row(session, values.owner_id, values.request_key)
+            if existing is not None:
+                view = self._savings_view_from_session(session, existing)
+                return SavingsDepositWriteResult(view=view, created=False)
+            record = self._insert_savings_deposit_rows(session, values, now=now)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                if not self._is_request_conflict(exc):
+                    raise
+                session.rollback()
+                existing = self._find_deposit_request_row(
+                    session, values.owner_id, values.request_key
+                )
+                if existing is None:  # pragma: no cover - conflict must be request key
+                    raise
+                view = self._savings_view_from_session(session, existing)
+                return SavingsDepositWriteResult(view=view, created=False)
+            view = self._savings_view_from_session(session, record)
+            return SavingsDepositWriteResult(view=view, created=True)
+
+    def get_savings_deposit(
+        self, deposit_id: int, *, owner_scope: int | None
+    ) -> SavingsDepositView | None:
+        with Session(self._engine) as session:
+            row = session.get(CapitalDepositRecordRow, deposit_id)
+            if row is None or not _owned(row.owner_id, owner_scope):
+                return None
+            return self._savings_view_from_session(session, row)
+
+    def list_savings_deposits(
+        self, *, owner_scope: int | None, include_closed: bool
+    ) -> tuple[SavingsDepositView, ...]:
+        with Session(self._engine) as session:
+            rows = session.scalars(
+                select(CapitalDepositRecordRow).order_by(CapitalDepositRecordRow.id)
+            ).all()
+            visible = [
+                row
+                for row in rows
+                if _owned(row.owner_id, owner_scope)
+                and (
+                    include_closed
+                    or row.status == SavingsDepositStatus.ACTIVE.value
+                )
+            ]
+            views = [self._savings_view_from_session(session, row) for row in visible]
+            views.sort(
+                key=lambda view: (
+                    view.deposit.maturity_date is None,
+                    view.deposit.maturity_date or date.max,
+                    view.deposit.id,
+                )
+            )
+            return tuple(views)
+
+    def correct_savings_deposit(
+        self,
+        deposit_id: int,
+        values: SavingsDepositCorrectionInput,
+        *,
+        now: datetime,
+    ) -> SavingsDepositView | None:
+        with Session(self._engine) as session:
+            row = session.get(CapitalDepositRecordRow, deposit_id)
+            if row is None:
+                return None
+            account = session.get(CapitalAccountRow, row.account_id)
+            position = session.get(CapitalPositionRow, row.position_id)
+            current = self._current_version_row(session, row.position_id)
+            assert account is not None and position is not None and current is not None
+            if values.amount != current.quantity:
+                corrected = CapitalPositionVersionRow(
+                    position_id=position.id,
+                    version=current.version + 1,
+                    supersedes_id=current.id,
+                    quantity=values.amount,
+                    price=current.price,
+                    price_currency=current.price_currency,
+                    price_as_of=current.price_as_of,
+                    source_code=current.source_code,
+                    status=current.status,
+                    note=values.note,
+                    import_id=None,
+                    created_at=now,
+                )
+                session.add(corrected)
+            row.product_name = values.product_name
+            row.opening_date = values.opening_date
+            row.maturity_date = values.maturity_date
+            row.deposit_terms_id = values.deposit_terms_id
+            row.updated_at = now
+            account.organization = values.organization
+            account.name = values.product_name or "Срочный вклад"
+            account.currency = values.currency
+            self._append_deposit_version(session, row, now=now, reason="correction")
+            session.commit()
+            return self._savings_view_from_session(session, row)
+
+    def close_savings_deposit(
+        self,
+        deposit_id: int,
+        *,
+        closed_on: date | None,
+        reason: str,
+        now: datetime,
+    ) -> SavingsDepositView | None:
+        with Session(self._engine) as session:
+            row = session.get(CapitalDepositRecordRow, deposit_id)
+            if row is None:
+                return None
+            account = session.get(CapitalAccountRow, row.account_id)
+            assert account is not None
+            row.status = SavingsDepositStatus.CLOSED.value
+            row.closed_at = now
+            row.closed_on = closed_on
+            row.closed_reason = reason
+            row.updated_at = now
+            account.status = AccountStatus.ARCHIVED.value
+            account.archived_at = now
+            self._append_deposit_version(
+                session, row, now=now, reason=reason or "closed"
+            )
+            session.commit()
+            return self._savings_view_from_session(session, row)
+
+    def extend_savings_deposit(
+        self,
+        deposit_id: int,
+        values: SavingsDepositCreateInput,
+        *,
+        now: datetime,
+    ) -> SavingsDepositExtensionResult | None:
+        with Session(self._engine) as session:
+            old_row = session.get(CapitalDepositRecordRow, deposit_id)
+            if old_row is None:
+                return None
+            existing = self._find_deposit_request_row(
+                session, values.owner_id, values.request_key
+            )
+            new_record = existing or self._insert_savings_deposit_rows(
+                session, values, now=now
+            )
+            old_account = session.get(CapitalAccountRow, old_row.account_id)
+            assert old_account is not None
+            old_row.status = SavingsDepositStatus.EXTENDED.value
+            old_row.closed_at = now
+            old_row.closed_reason = "extended"
+            old_row.updated_at = now
+            old_account.status = AccountStatus.ARCHIVED.value
+            old_account.archived_at = now
+            self._append_deposit_version(
+                session, old_row, now=now, reason="extended"
+            )
+            session.commit()
+            old_view = self._savings_view_from_session(session, old_row)
+            new_view = self._savings_view_from_session(session, new_record)
+            return SavingsDepositExtensionResult(
+                old=old_view,
+                new=SavingsDepositWriteResult(
+                    view=new_view, created=existing is None
+                ),
+            )
+
+    def list_savings_deposit_versions(
+        self, deposit_id: int
+    ) -> tuple[SavingsDepositVersion, ...]:
+        with Session(self._engine) as session:
+            rows = session.scalars(
+                select(CapitalDepositRecordVersionRow)
+                .where(CapitalDepositRecordVersionRow.deposit_id == deposit_id)
+                .order_by(CapitalDepositRecordVersionRow.version.desc())
+            ).all()
+            return tuple(_deposit_version_from_row(row) for row in rows)
+
+    def _find_deposit_request_row(
+        self, session: Session, owner_id: int | None, request_key: str
+    ) -> CapitalDepositRecordRow | None:
+        return session.scalar(
+            select(CapitalDepositRecordRow).where(
+                CapitalDepositRecordRow.owner_id == owner_id,
+                CapitalDepositRecordRow.request_key == request_key,
+            )
+        )
+
+    def _insert_savings_deposit_rows(
+        self,
+        session: Session,
+        values: SavingsDepositCreateInput,
+        *,
+        now: datetime,
+    ) -> CapitalDepositRecordRow:
+        """Create account, position, amount version and metadata in one transaction.
+
+        The unit price is a nominal 1 in the deposit currency, so dashboard
+        valuation uses the recorded principal once and never the calculated
+        maturity amount.
+        """
+        account = CapitalAccountRow(
+            owner_id=values.owner_id,
+            organization=values.organization,
+            kind=AccountKind.DEPOSIT.value,
+            name=values.product_name or "Срочный вклад",
+            currency=values.currency,
+            status=AccountStatus.ACTIVE.value,
+            note=values.note,
+            created_at=now,
+        )
+        session.add(account)
+        session.flush()
+        position = CapitalPositionRow(
+            account_id=account.id,
+            asset_kind=AssetKind.DEPOSIT.value,
+            asset_ref=f"savings-deposit:{values.request_key}",
+            unit=values.currency,
+            created_at=now,
+        )
+        session.add(position)
+        session.flush()
+        version = CapitalPositionVersionRow(
+            position_id=position.id,
+            version=1,
+            supersedes_id=None,
+            quantity=values.amount,
+            price=Decimal(1),
+            price_currency=values.currency,
+            price_as_of=now.date(),
+            source_code=MANUAL_SOURCE_CODE,
+            status=EntryStatus.CONFIRMED.value,
+            note=values.note,
+            import_id=None,
+            created_at=now,
+        )
+        session.add(version)
+        record = CapitalDepositRecordRow(
+            owner_id=values.owner_id,
+            account_id=account.id,
+            position_id=position.id,
+            request_key=values.request_key,
+            request_hash=values.request_hash,
+            deposit_terms_id=values.deposit_terms_id,
+            product_name=values.product_name,
+            opening_date=values.opening_date,
+            maturity_date=values.maturity_date,
+            status=SavingsDepositStatus.ACTIVE.value,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(record)
+        session.flush()
+        session.add(
+            CapitalDepositRecordVersionRow(
+                deposit_id=record.id,
+                version=1,
+                supersedes_id=None,
+                deposit_terms_id=values.deposit_terms_id,
+                product_name=values.product_name,
+                opening_date=values.opening_date,
+                maturity_date=values.maturity_date,
+                status=SavingsDepositStatus.ACTIVE.value,
+                reason=values.note or "created",
+                created_at=now,
+            )
+        )
+        return record
+
+    def _savings_view_from_session(
+        self, session: Session, row: CapitalDepositRecordRow
+    ) -> SavingsDepositView:
+        account = session.get(CapitalAccountRow, row.account_id)
+        position = session.get(CapitalPositionRow, row.position_id)
+        current = self._current_version_row(session, row.position_id)
+        assert account is not None and position is not None and current is not None
+        return SavingsDepositView(
+            deposit=_deposit_from_row(row),
+            account=_account_from_row(account),
+            position=_position_from_row(position),
+            current=_version_from_row(current),
+        )
+
+    def _current_version_row(
+        self, session: Session, position_id: int
+    ) -> CapitalPositionVersionRow | None:
+        return session.scalar(
+            select(CapitalPositionVersionRow)
+            .where(CapitalPositionVersionRow.position_id == position_id)
+            .order_by(CapitalPositionVersionRow.version.desc())
+            .limit(1)
+        )
+
+    def _append_deposit_version(
+        self,
+        session: Session,
+        row: CapitalDepositRecordRow,
+        *,
+        now: datetime,
+        reason: str,
+    ) -> None:
+        previous = session.scalar(
+            select(CapitalDepositRecordVersionRow)
+            .where(CapitalDepositRecordVersionRow.deposit_id == row.id)
+            .order_by(CapitalDepositRecordVersionRow.version.desc())
+            .limit(1)
+        )
+        session.add(
+            CapitalDepositRecordVersionRow(
+                deposit_id=row.id,
+                version=(previous.version + 1) if previous else 1,
+                supersedes_id=previous.id if previous else None,
+                deposit_terms_id=row.deposit_terms_id,
+                product_name=row.product_name,
+                opening_date=row.opening_date,
+                maturity_date=row.maturity_date,
+                status=row.status,
+                closed_on=row.closed_on,
+                reason=reason,
+                created_at=now,
+            )
+        )
+
+    @staticmethod
+    def _is_request_conflict(exc: IntegrityError) -> bool:
+        diagnostic = getattr(exc.orig, "diag", None)
+        constraint = getattr(diagnostic, "constraint_name", None)
+        return constraint == REQUEST_UNIQUE_CONSTRAINT
 
 
     # ---- imports (stage 4, step 2) ------------------------------------------
@@ -757,6 +1115,44 @@ def _position_from_row(row: CapitalPositionRow) -> Position:
         asset_kind=AssetKind(row.asset_kind),
         asset_ref=row.asset_ref,
         unit=row.unit,
+        created_at=row.created_at,
+    )
+
+
+def _deposit_from_row(row: CapitalDepositRecordRow) -> SavingsDeposit:
+    return SavingsDeposit(
+        id=row.id,
+        owner_id=row.owner_id,
+        account_id=row.account_id,
+        position_id=row.position_id,
+        request_key=row.request_key,
+        request_hash=row.request_hash,
+        deposit_terms_id=row.deposit_terms_id,
+        product_name=row.product_name,
+        opening_date=row.opening_date,
+        maturity_date=row.maturity_date,
+        status=SavingsDepositStatus(row.status),
+        closed_at=row.closed_at,
+        closed_on=row.closed_on,
+        closed_reason=row.closed_reason,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _deposit_version_from_row(row: CapitalDepositRecordVersionRow) -> SavingsDepositVersion:
+    return SavingsDepositVersion(
+        id=row.id,
+        deposit_id=row.deposit_id,
+        version=row.version,
+        supersedes_id=row.supersedes_id,
+        deposit_terms_id=row.deposit_terms_id,
+        product_name=row.product_name,
+        opening_date=row.opening_date,
+        maturity_date=row.maturity_date,
+        status=SavingsDepositStatus(row.status),
+        closed_on=row.closed_on,
+        reason=row.reason,
         created_at=row.created_at,
     )
 

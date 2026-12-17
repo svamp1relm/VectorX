@@ -102,6 +102,7 @@ def clean_postgres_engine(postgres_engine: Engine) -> Engine:
             "capital_import_rows, capital_imports, capital_fx_rates, "
             "capital_flows, capital_transfers, capital_connections, "
             "capital_reconciliations, "
+            "capital_deposit_record_versions, capital_deposit_records, "
             "capital_position_versions, capital_positions, capital_accounts, "
             "field_values, calendar_days, tariff_rules, tax_rules, quotes, "
             "metal_terms, ofz_events, ofz_terms, deposit_publications, "

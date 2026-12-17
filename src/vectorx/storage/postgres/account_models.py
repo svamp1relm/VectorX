@@ -20,10 +20,12 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from vectorx.storage.postgres.catalog_models import DepositTermsRow  # noqa: F401
 from vectorx.storage.postgres.models import Base
 
 QUANTITY = Numeric(38, 18)
@@ -92,6 +94,85 @@ class CapitalPositionVersionRow(Base):
     import_id: Mapped[int | None] = mapped_column(
         ForeignKey("capital_imports.id", ondelete="SET NULL"), nullable=True
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CapitalDepositRecordRow(Base):
+    """Savings-pilot metadata of one capital position.
+
+    The amount is intentionally absent: ``capital_position_versions.quantity``
+    remains the single source for dashboard valuation. The request uniqueness
+    is scoped to the owner (legacy/dev rows use owner 0 in the expression).
+    """
+
+    __tablename__ = "capital_deposit_records"
+    __table_args__ = (
+        UniqueConstraint("position_id", name="uq_capital_deposit_records_position"),
+        Index("ix_capital_deposit_records_owner_id", "owner_id"),
+        Index("ix_capital_deposit_records_status", "status"),
+        Index(
+            "uq_capital_deposit_records_request",
+            text("COALESCE(owner_id, 0)"),
+            "request_key",
+            unique=True,
+            postgresql_where=text("request_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("capital_accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    position_id: Mapped[int] = mapped_column(
+        ForeignKey("capital_positions.id", ondelete="CASCADE"), nullable=False
+    )
+    request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    deposit_terms_id: Mapped[int | None] = mapped_column(
+        ForeignKey("deposit_terms.id", ondelete="SET NULL"), nullable=True
+    )
+    product_name: Mapped[str] = mapped_column(String, nullable=False, default="")
+    opening_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    maturity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="active")
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    closed_reason: Mapped[str] = mapped_column(String, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CapitalDepositRecordVersionRow(Base):
+    __tablename__ = "capital_deposit_record_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "deposit_id", "version", name="uq_capital_deposit_record_versions_version"
+        ),
+        Index("ix_capital_deposit_record_versions_deposit_id", "deposit_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    deposit_id: Mapped[int] = mapped_column(
+        ForeignKey("capital_deposit_records.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    supersedes_id: Mapped[int | None] = mapped_column(
+        ForeignKey("capital_deposit_record_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    deposit_terms_id: Mapped[int | None] = mapped_column(
+        ForeignKey("deposit_terms.id", ondelete="SET NULL"), nullable=True
+    )
+    product_name: Mapped[str] = mapped_column(String, nullable=False, default="")
+    opening_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    maturity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="active")
+    closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reason: Mapped[str] = mapped_column(String, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

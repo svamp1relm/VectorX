@@ -10,6 +10,7 @@ ever substituted with a zero.
 """
 
 import hashlib
+import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -28,6 +29,7 @@ from vectorx.accounts.errors import (
     DUPLICATE_VALUE,
     FIELD_REQUIRED,
     FLOW_ALREADY_LINKED,
+    IDEMPOTENCY_CONFLICT,
     IMPORT_HAS_ERRORS,
     INVALID_AMOUNT,
     INVALID_CURRENCY,
@@ -56,6 +58,14 @@ from vectorx.accounts.models import (
     Reconciliation,
     ReconciliationResolution,
     ReconciliationStatus,
+    SavingsDeposit,
+    SavingsDepositCorrectionInput,
+    SavingsDepositCreateInput,
+    SavingsDepositExtensionResult,
+    SavingsDepositStatus,
+    SavingsDepositVersion,
+    SavingsDepositView,
+    SavingsDepositWriteResult,
     Transfer,
     TransferStatus,
     utc_now,
@@ -286,6 +296,334 @@ class AccountsService:
     ) -> tuple[PositionVersion, ...]:
         self._require_position(position_id, owner_scope=owner_scope)
         return self._repository.list_versions(position_id)
+
+    # ---- savings-pilot deposit records (pilot step 3) -----------------------
+
+    def add_savings_deposit(
+        self,
+        *,
+        owner_id: int | None,
+        owner_scope: int | None,
+        request_key: str,
+        organization: str,
+        product_name: str,
+        amount: str,
+        maturity_date: date,
+        opening_date: date | None = None,
+        deposit_terms_id: int | None = None,
+        note: str = "",
+    ) -> SavingsDepositView:
+        """Record an actually opened deposit after the participant's confirmation.
+
+        Account, position, current amount and maturity metadata are written by
+        one repository transaction. A repeated request key returns the same
+        record; the same key with another payload is an explicit conflict.
+        """
+        values = self._validated_savings_create(
+            owner_id=owner_id,
+            request_key=request_key,
+            organization=organization,
+            product_name=product_name,
+            amount=amount,
+            maturity_date=maturity_date,
+            opening_date=opening_date,
+            deposit_terms_id=deposit_terms_id,
+            note=note,
+        )
+        existing = self._repository.find_savings_deposit_by_request(
+            owner_id=owner_id, request_key=request_key
+        )
+        if existing is not None:
+            self._require_same_request(existing.deposit, values.request_hash)
+            return existing
+        result = self._repository.insert_savings_deposit(values, now=self._now())
+        if not result.created:
+            self._require_same_request(result.view.deposit, values.request_hash)
+        return result.view
+
+    def get_savings_deposit(
+        self, deposit_id: int, *, owner_scope: int | None
+    ) -> SavingsDepositView:
+        view = self._repository.get_savings_deposit(deposit_id, owner_scope=owner_scope)
+        if view is None:
+            raise AccountsNotFoundError(f"savings deposit {deposit_id} not found")
+        return view
+
+    def list_savings_deposits(
+        self, *, owner_scope: int | None, include_closed: bool = False
+    ) -> tuple[SavingsDepositView, ...]:
+        return self._repository.list_savings_deposits(
+            owner_scope=owner_scope, include_closed=include_closed
+        )
+
+    def correct_savings_deposit(
+        self,
+        deposit_id: int,
+        *,
+        owner_scope: int | None,
+        organization: str,
+        product_name: str,
+        amount: str,
+        maturity_date: date | None = None,
+        opening_date: date | None = None,
+        deposit_terms_id: int | None = None,
+        note: str = "",
+    ) -> SavingsDepositView:
+        """Correct a recorded deposit; amount and metadata histories are appended.
+
+        This also allows completing a legacy deposit record whose maturity date
+        was previously unknown.
+        """
+        current = self.get_savings_deposit(deposit_id, owner_scope=owner_scope)
+        if current.deposit.status != SavingsDepositStatus.ACTIVE:
+            raise AccountsError(
+                CONTRADICTORY_VALUES,
+                f"savings deposit {deposit_id} is {current.deposit.status.value}; "
+                "only an active deposit can be corrected",
+            )
+        currency, amount_value = self._validated_savings_values(amount)
+        self._validated_savings_dates(
+            opening_date=opening_date, maturity_date=maturity_date
+        )
+        if not organization.strip():
+            raise AccountsError(FIELD_REQUIRED, "bank_name is required")
+        values = SavingsDepositCorrectionInput(
+            organization=organization.strip(),
+            product_name=product_name.strip(),
+            amount=amount_value,
+            currency=currency,
+            opening_date=opening_date,
+            maturity_date=maturity_date,
+            deposit_terms_id=deposit_terms_id,
+            note=note,
+        )
+        corrected = self._repository.correct_savings_deposit(
+            deposit_id, values, now=self._now()
+        )
+        if corrected is None:  # pragma: no cover - guarded by get
+            raise AccountsNotFoundError(f"savings deposit {deposit_id} not found")
+        return corrected
+
+    def close_savings_deposit(
+        self,
+        deposit_id: int,
+        *,
+        owner_scope: int | None,
+        confirmed: bool,
+        closed_on: date | None = None,
+        reason: str = "",
+    ) -> SavingsDepositView:
+        """Mark the deposit closed. Maturity itself never performs this action."""
+        current = self.get_savings_deposit(deposit_id, owner_scope=owner_scope)
+        if current.deposit.status != SavingsDepositStatus.ACTIVE:
+            return current
+        if not confirmed:
+            raise AccountsError(
+                CONFIRMATION_REQUIRED,
+                f"closing savings deposit {deposit_id} requires an explicit confirmation",
+            )
+        if closed_on is not None and closed_on > self._now().date():
+            raise AccountsError(
+                INVALID_PERIOD, "closed_on cannot be in the future"
+            )
+        closed = self._repository.close_savings_deposit(
+            deposit_id,
+            closed_on=closed_on,
+            reason=reason,
+            now=self._now(),
+        )
+        if closed is None:  # pragma: no cover - guarded by get
+            raise AccountsNotFoundError(f"savings deposit {deposit_id} not found")
+        return closed
+
+    def extend_savings_deposit(
+        self,
+        deposit_id: int,
+        *,
+        owner_id: int | None,
+        owner_scope: int | None,
+        request_key: str,
+        organization: str,
+        product_name: str,
+        amount: str,
+        maturity_date: date,
+        opening_date: date | None = None,
+        deposit_terms_id: int | None = None,
+        note: str = "",
+        confirmed: bool = False,
+    ) -> SavingsDepositExtensionResult:
+        """Replace an active deposit with a newly confirmed deposit in one transaction."""
+        current = self.get_savings_deposit(deposit_id, owner_scope=owner_scope)
+        if current.deposit.request_key == request_key:
+            raise AccountsError(
+                CONTRADICTORY_VALUES,
+                "extension request_key must differ from the old deposit request_key",
+            )
+        values = self._validated_savings_create(
+            owner_id=owner_id,
+            request_key=request_key,
+            organization=organization,
+            product_name=product_name,
+            amount=amount,
+            maturity_date=maturity_date,
+            opening_date=opening_date,
+            deposit_terms_id=deposit_terms_id,
+            note=note,
+        )
+        existing = self._repository.find_savings_deposit_by_request(
+            owner_id=owner_id, request_key=request_key
+        )
+        if existing is not None:
+            self._require_same_request(existing.deposit, values.request_hash)
+            if current.deposit.status == SavingsDepositStatus.ACTIVE:
+                raise AccountsError(
+                    CONTRADICTORY_VALUES,
+                    "extension request_key is already used by another deposit",
+                )
+        if not confirmed:
+            raise AccountsError(
+                CONFIRMATION_REQUIRED,
+                f"extending savings deposit {deposit_id} requires an explicit confirmation",
+            )
+        if current.deposit.status != SavingsDepositStatus.ACTIVE:
+            if (
+                existing is not None
+                and current.deposit.status == SavingsDepositStatus.EXTENDED
+            ):
+                return SavingsDepositExtensionResult(
+                    old=current,
+                    new=SavingsDepositWriteResult(view=existing, created=False),
+                )
+            raise AccountsError(
+                CONTRADICTORY_VALUES,
+                f"savings deposit {deposit_id} is {current.deposit.status.value}; "
+                "only an active deposit can be extended",
+            )
+        result = self._repository.extend_savings_deposit(
+            deposit_id, values, now=self._now()
+        )
+        if result is None:  # pragma: no cover - guarded by get
+            raise AccountsNotFoundError(f"savings deposit {deposit_id} not found")
+        if not result.new.created:
+            self._require_same_request(
+                result.new.view.deposit, values.request_hash
+            )
+        return result
+
+    def savings_deposit_history(
+        self, deposit_id: int, *, owner_scope: int | None
+    ) -> tuple[SavingsDepositVersion, ...]:
+        self.get_savings_deposit(deposit_id, owner_scope=owner_scope)
+        return self._repository.list_savings_deposit_versions(deposit_id)
+
+    def _validated_savings_create(
+        self,
+        *,
+        owner_id: int | None,
+        request_key: str,
+        organization: str,
+        product_name: str,
+        amount: str,
+        maturity_date: date,
+        opening_date: date | None,
+        deposit_terms_id: int | None,
+        note: str,
+    ) -> SavingsDepositCreateInput:
+        currency, amount_value = self._validated_savings_values(amount)
+        self._validated_savings_dates(
+            opening_date=opening_date, maturity_date=maturity_date
+        )
+        if not organization.strip():
+            raise AccountsError(FIELD_REQUIRED, "bank_name is required")
+        if not (8 <= len(request_key) <= 64) or any(
+            character.isspace() for character in request_key
+        ):
+            raise AccountsError(
+                FIELD_REQUIRED,
+                "request_key must contain 8–64 non-whitespace characters",
+            )
+        values = SavingsDepositCreateInput(
+            owner_id=owner_id,
+            request_key=request_key,
+            request_hash=self._savings_request_hash(
+                request_key=request_key,
+                organization=organization,
+                product_name=product_name,
+                amount=amount,
+                maturity_date=maturity_date,
+                opening_date=opening_date,
+                deposit_terms_id=deposit_terms_id,
+                note=note,
+            ),
+            organization=organization.strip(),
+            product_name=product_name.strip(),
+            amount=amount_value,
+            currency=currency,
+            opening_date=opening_date,
+            maturity_date=maturity_date,
+            deposit_terms_id=deposit_terms_id,
+            note=note,
+        )
+        return values
+
+    def _validated_savings_values(self, amount: str) -> tuple[str, Decimal]:
+        amount_value = _parse_decimal(amount, "amount")
+        if amount_value <= 0:
+            raise AccountsError(INVALID_AMOUNT, f"amount must be positive, got {amount!r}")
+        currency = _parse_currency("RUB")
+        return currency, amount_value
+
+    @staticmethod
+    def _validated_savings_dates(
+        *, opening_date: date | None, maturity_date: date | None
+    ) -> None:
+        if (
+            opening_date is not None
+            and maturity_date is not None
+            and maturity_date <= opening_date
+        ):
+            raise AccountsError(
+                INVALID_PERIOD, "maturity_date must be after opening_date"
+            )
+
+    @staticmethod
+    def _savings_request_hash(
+        *,
+        request_key: str,
+        organization: str,
+        product_name: str,
+        amount: str,
+        maturity_date: date,
+        opening_date: date | None,
+        deposit_terms_id: int | None,
+        note: str,
+    ) -> str:
+        canonical = json.dumps(
+            {
+                "request_key": request_key,
+                "organization": organization.strip(),
+                "product_name": product_name.strip(),
+                "amount": str(_parse_decimal(amount, "amount")),
+                "maturity_date": maturity_date.isoformat(),
+                "opening_date": opening_date.isoformat() if opening_date else None,
+                "deposit_terms_id": deposit_terms_id,
+                "note": note,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+    @staticmethod
+    def _require_same_request(
+        deposit: SavingsDeposit, request_hash: str
+    ) -> None:
+        if deposit.request_hash != request_hash:
+            raise AccountsError(
+                IDEMPOTENCY_CONFLICT,
+                f"request_key {deposit.request_key!r} was already used with another payload",
+            )
 
     # ---- imports (step 2) ---------------------------------------------------
 

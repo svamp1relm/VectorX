@@ -1,13 +1,21 @@
 <script setup lang="ts">
-// Savings pilot (step 2): the form collects one amount and two dates, plus an
-// optional renewal offer. Comparison, sorting, statuses and explanations are
-// backend-only; this component only formats and displays the result.
-import { computed, ref } from 'vue'
-import { compareSavingsPilot } from '../api'
+// Savings pilot (steps 2–3): comparison and recorded deposits. All monetary
+// calculations, applicability checks, sorting and lifecycle rules are backend-only.
+import { computed, onMounted, ref } from 'vue'
+import {
+  closeSavingsDeposit,
+  compareSavingsPilot,
+  correctSavingsDeposit,
+  createSavingsDeposit,
+  extendSavingsDeposit,
+  listSavingsDeposits,
+} from '../api'
 import { usePreferences } from '../preferences'
 import type {
   SavingsComparisonResponse,
   SavingsComparisonRow,
+  SavingsDeposit,
+  SavingsDepositPayload,
 } from '../types'
 
 const { locale, t } = usePreferences()
@@ -28,6 +36,50 @@ const manualFee = ref('0')
 const loading = ref(false)
 const errorMessage = ref('')
 const result = ref<SavingsComparisonResponse | null>(null)
+
+const deposits = ref<SavingsDeposit[]>([])
+const depositsLoading = ref(true)
+const depositErrorMessage = ref('')
+type RecordMode = 'create' | 'edit' | 'close' | 'extend'
+const recordMode = ref<RecordMode | null>(null)
+const recordId = ref<number | null>(null)
+const recordBank = ref('')
+const recordProduct = ref('')
+const recordAmount = ref('')
+const recordOpening = ref('')
+const recordMaturity = ref('')
+const recordClosedOn = ref('')
+const recordTermsId = ref<number | null>(null)
+const recordNote = ref('')
+const recordRequestKey = ref('')
+const recordSaving = ref(false)
+
+const activeDeposits = computed(() =>
+  deposits.value.filter((deposit) => deposit.status === 'active'),
+)
+const overdueDeposits = computed(() =>
+  activeDeposits.value.filter((deposit) => deposit.maturity_state === 'overdue'),
+)
+const upcomingDeposits = computed(() =>
+  activeDeposits.value.filter((deposit) => deposit.maturity_state !== 'overdue'),
+)
+const closedDeposits = computed(() =>
+  deposits.value.filter((deposit) => deposit.status !== 'active'),
+)
+const nearestDeposit = computed(() => activeDeposits.value[0] ?? null)
+const recordFormVisible = computed(() => recordMode.value !== null)
+const recordFormTitle = computed(() => {
+  if (recordMode.value === 'edit') return t('savings.deposit.form.edit')
+  if (recordMode.value === 'close') return t('savings.deposit.form.close')
+  if (recordMode.value === 'extend') return t('savings.deposit.form.extend')
+  return t('savings.deposit.form.create')
+})
+const recordSubmitLabel = computed(() => {
+  if (recordMode.value === 'edit') return t('savings.deposit.form.save')
+  if (recordMode.value === 'close') return t('savings.deposit.form.closeConfirm')
+  if (recordMode.value === 'extend') return t('savings.deposit.form.extendConfirm')
+  return t('savings.deposit.form.createConfirm')
+})
 
 const hasResults = computed(
   () =>
@@ -56,7 +108,7 @@ function percentToRate(raw: string): string | null {
 function formatMoney(value: string | null): string {
   if (value === null) return '—'
   const [integer, fraction = '00'] = value.split('.')
-  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
   const decimals = (fraction + '00').slice(0, 2)
   return `${grouped},${decimals}`
 }
@@ -69,6 +121,21 @@ function formatDate(value: string | null): string {
 
 function offerTitle(row: SavingsComparisonRow): string {
   return `${row.bank_name} — ${row.product_name}`
+}
+
+function depositTitle(deposit: SavingsDeposit): string {
+  return deposit.product_name
+    ? `${deposit.bank_name} — ${deposit.product_name}`
+    : deposit.bank_name
+}
+
+function maturityStateText(deposit: SavingsDeposit): string {
+  if (deposit.status === 'closed') return t('savings.deposit.closed')
+  if (deposit.status === 'extended') return t('savings.deposit.extended')
+  if (deposit.maturity_state === 'overdue') return t('savings.deposit.overdue')
+  if (deposit.maturity_state === 'today') return t('savings.deposit.today')
+  if (deposit.maturity_state === 'unknown') return t('savings.deposit.unknown')
+  return t('savings.deposit.upcoming')
 }
 
 function reasonText(reason: string): string {
@@ -95,6 +162,138 @@ function reasonText(reason: string): string {
     QUARANTINED: 'Data is quarantined',
   }
   return (locale.value === 'ru' ? ru : en)[reason] ?? reason
+}
+
+async function loadDeposits() {
+  depositsLoading.value = true
+  depositErrorMessage.value = ''
+  try {
+    deposits.value = await listSavingsDeposits(true)
+  } catch (error) {
+    depositErrorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    depositsLoading.value = false
+  }
+}
+
+onMounted(loadDeposits)
+
+function focusComparison() {
+  const form = document.querySelector('[data-testid="savings-form"]') as HTMLElement | null
+  form?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  form?.focus({ preventScroll: true })
+}
+
+function compareAgain(deposit: SavingsDeposit) {
+  amount.value = deposit.amount
+  openingDate.value = new Date().toISOString().slice(0, 10)
+  availableBy.value = deposit.maturity_date ?? new Date().toISOString().slice(0, 10)
+  recordMode.value = null
+  focusComparison()
+}
+
+function openRecordForm(mode: RecordMode, deposit?: SavingsDeposit) {
+  recordMode.value = mode
+  recordId.value = deposit?.id ?? null
+  recordBank.value = deposit?.bank_name ?? ''
+  recordProduct.value = deposit?.product_name ?? ''
+  recordAmount.value = deposit?.amount ?? amount.value
+  recordOpening.value = deposit?.opening_date ?? openingDate.value
+  recordMaturity.value = deposit?.maturity_date ?? ''
+  recordClosedOn.value = ''
+  recordTermsId.value = deposit?.deposit_terms_id ?? null
+  recordNote.value = ''
+  recordRequestKey.value = mode === 'create' || mode === 'extend' ? newRequestKey() : ''
+}
+
+function recordFromComparison(row: SavingsComparisonRow) {
+  recordMode.value = 'create'
+  recordId.value = null
+  recordBank.value = row.bank_name
+  recordProduct.value = row.product_name
+  recordAmount.value = result.value?.request.amount ?? amount.value
+  recordOpening.value = result.value?.request.opening_date ?? openingDate.value
+  recordMaturity.value = row.maturity_date ?? ''
+  recordClosedOn.value = ''
+  recordTermsId.value = row.deposit_terms_id
+  recordNote.value = ''
+  recordRequestKey.value = newRequestKey()
+}
+
+function newRequestKey(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID()
+  }
+  return `savings-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function closeRecordForm() {
+  recordMode.value = null
+}
+
+async function submitDeposit() {
+  if (recordMode.value === null) return
+  depositErrorMessage.value = ''
+  const normalizedAmount = normalizeDecimal(recordAmount.value)
+  const needsAmount = recordMode.value !== 'close'
+  if (needsAmount && normalizedAmount === null) {
+    depositErrorMessage.value =
+      locale.value === 'ru'
+        ? 'Введите сумму вклада числом, например 100 000,50'
+        : 'Enter the deposit amount as a number, for example 100,000.50'
+    return
+  }
+  if (needsAmount && !recordBank.value.trim()) {
+    depositErrorMessage.value =
+      locale.value === 'ru' ? 'Укажите банк' : 'Enter the bank'
+    return
+  }
+  if (
+    (recordMode.value === 'create' || recordMode.value === 'extend') &&
+    !recordMaturity.value
+  ) {
+    depositErrorMessage.value =
+      locale.value === 'ru'
+        ? 'Укажите дату окончания вклада'
+        : 'Enter the deposit maturity date'
+    return
+  }
+
+  const payload: SavingsDepositPayload = {
+    bank_name: recordBank.value.trim(),
+    product_name: recordProduct.value.trim(),
+    amount: normalizedAmount ?? '0',
+    opening_date: recordOpening.value || null,
+    maturity_date: recordMaturity.value || null,
+    deposit_terms_id: recordTermsId.value,
+    note: recordNote.value.trim(),
+  }
+  if (recordMode.value === 'create' || recordMode.value === 'extend') {
+    payload.request_key = recordRequestKey.value
+  }
+
+  recordSaving.value = true
+  try {
+    if (recordMode.value === 'create') {
+      await createSavingsDeposit(payload)
+    } else if (recordMode.value === 'edit' && recordId.value !== null) {
+      await correctSavingsDeposit(recordId.value, payload)
+    } else if (recordMode.value === 'close' && recordId.value !== null) {
+      await closeSavingsDeposit(recordId.value, {
+        confirm: true,
+        closed_on: recordClosedOn.value || null,
+        reason: recordNote.value.trim(),
+      })
+    } else if (recordMode.value === 'extend' && recordId.value !== null) {
+      await extendSavingsDeposit(recordId.value, payload)
+    }
+    recordMode.value = null
+    await loadDeposits()
+  } catch (error) {
+    depositErrorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    recordSaving.value = false
+  }
 }
 
 async function submit() {
@@ -172,7 +371,183 @@ async function submit() {
       <p class="page-intro__lead">{{ t('savings.intro') }}</p>
     </div>
 
-    <form class="savings-form" data-testid="savings-form" @submit.prevent="submit">
+    <section
+      class="savings-home"
+      data-testid="savings-deposits"
+      aria-labelledby="savings-deposits-title"
+    >
+      <div class="savings-home__header">
+        <div>
+          <h2 id="savings-deposits-title">{{ t('savings.deposit.title') }}</h2>
+          <p v-if="nearestDeposit" class="reason-text">
+            {{ t('savings.deposit.nearest') }}:
+            {{ formatDate(nearestDeposit.maturity_date) }}
+          </p>
+          <p v-else class="reason-text">{{ t('savings.deposit.empty') }}</p>
+        </div>
+        <div class="savings-home__actions">
+          <button type="button" @click="focusComparison">
+            {{ deposits.length ? t('savings.deposit.compareAgain') : t('savings.compare') }}
+          </button>
+          <button
+            type="button"
+            data-testid="add-existing-deposit"
+            @click="openRecordForm('create')"
+          >
+            {{ t('savings.deposit.addExisting') }}
+          </button>
+        </div>
+      </div>
+
+      <p v-if="depositsLoading" class="reason-text">{{ t('savings.deposit.loading') }}</p>
+      <p v-else-if="depositErrorMessage" role="alert" class="error-state">
+        {{ depositErrorMessage }}
+      </p>
+
+      <template v-else>
+        <p v-if="nearestDeposit" class="savings-home__summary">
+          <strong>{{ depositTitle(nearestDeposit) }}</strong>
+          {{ formatMoney(nearestDeposit.amount) }} ₽ ·
+          {{ t('savings.maturity') }}: {{ formatDate(nearestDeposit.maturity_date) }}
+        </p>
+
+        <ul v-if="overdueDeposits.length" class="deposit-list deposit-list--overdue">
+          <li v-for="deposit in overdueDeposits" :key="deposit.id" :data-testid="`deposit-${deposit.id}`">
+            <div>
+              <strong>{{ depositTitle(deposit) }}</strong>
+              <p class="reason-text">{{ t('savings.deposit.checkOutcome') }}</p>
+              <p class="reason-text">
+                {{ formatMoney(deposit.amount) }} ₽ ·
+                {{ t('savings.maturity') }}: {{ formatDate(deposit.maturity_date) }}
+              </p>
+            </div>
+            <div class="deposit-list__actions">
+              <button type="button" @click="compareAgain(deposit)">
+                {{ t('savings.deposit.compareAgain') }}
+              </button>
+              <button type="button" @click="openRecordForm('edit', deposit)">
+                {{ t('savings.deposit.edit') }}
+              </button>
+              <button type="button" @click="openRecordForm('close', deposit)">
+                {{ t('savings.deposit.close') }}
+              </button>
+              <button type="button" @click="openRecordForm('extend', deposit)">
+                {{ t('savings.deposit.extend') }}
+              </button>
+            </div>
+          </li>
+        </ul>
+
+        <ul v-if="upcomingDeposits.length" class="deposit-list">
+          <li v-for="deposit in upcomingDeposits" :key="deposit.id" :data-testid="`deposit-${deposit.id}`">
+            <div>
+              <strong>{{ depositTitle(deposit) }}</strong>
+              <p class="reason-text">
+                {{ maturityStateText(deposit) }} ·
+                {{ formatMoney(deposit.amount) }} ₽ ·
+                {{ t('savings.maturity') }}: {{ formatDate(deposit.maturity_date) }}
+              </p>
+            </div>
+            <div class="deposit-list__actions">
+              <button type="button" @click="compareAgain(deposit)">
+                {{ t('savings.deposit.compareAgain') }}
+              </button>
+              <button type="button" @click="openRecordForm('edit', deposit)">
+                {{ t('savings.deposit.edit') }}
+              </button>
+              <button type="button" @click="openRecordForm('close', deposit)">
+                {{ t('savings.deposit.close') }}
+              </button>
+              <button type="button" @click="openRecordForm('extend', deposit)">
+                {{ t('savings.deposit.extend') }}
+              </button>
+            </div>
+          </li>
+        </ul>
+
+        <details v-if="closedDeposits.length" class="deposit-history">
+          <summary>{{ t('savings.deposit.history') }}</summary>
+          <ul class="deposit-list deposit-list--closed">
+            <li v-for="deposit in closedDeposits" :key="deposit.id">
+              <div>
+                <strong>{{ depositTitle(deposit) }}</strong>
+                <p class="reason-text">
+                  {{ maturityStateText(deposit) }} ·
+                  {{ formatMoney(deposit.amount) }} ₽ ·
+                  {{ t('savings.maturity') }}: {{ formatDate(deposit.maturity_date) }}
+                </p>
+              </div>
+            </li>
+          </ul>
+        </details>
+      </template>
+    </section>
+
+    <form
+      v-if="recordFormVisible"
+      class="savings-form savings-deposit-form"
+      data-testid="savings-deposit-form"
+      aria-labelledby="savings-deposit-form-title"
+      @submit.prevent="submitDeposit"
+    >
+      <h2 id="savings-deposit-form-title">{{ recordFormTitle }}</h2>
+      <template v-if="recordMode !== 'close'">
+        <label>
+          <span>{{ t('savings.bank') }}</span>
+          <input v-model="recordBank" type="text" required autocomplete="off" />
+        </label>
+        <label>
+          <span>{{ t('savings.product') }}</span>
+          <input v-model="recordProduct" type="text" autocomplete="off" />
+        </label>
+        <label>
+          <span>{{ t('savings.deposit.amount') }}</span>
+          <input v-model="recordAmount" inputmode="decimal" required autocomplete="off" />
+        </label>
+        <label>
+          <span>{{ t('savings.deposit.openingDate') }}</span>
+          <input v-model="recordOpening" type="date" />
+        </label>
+        <label>
+          <span>{{ t('savings.deposit.maturityDate') }}</span>
+          <input
+            v-model="recordMaturity"
+            type="date"
+            :required="recordMode === 'create' || recordMode === 'extend'"
+          />
+        </label>
+      </template>
+      <template v-else>
+        <label>
+          <span>{{ t('savings.deposit.closedOn') }}</span>
+          <input v-model="recordClosedOn" type="date" />
+        </label>
+        <label>
+          <span>{{ t('savings.deposit.reason') }}</span>
+          <input v-model="recordNote" type="text" autocomplete="off" />
+        </label>
+      </template>
+      <label v-if="recordMode !== 'close'">
+        <span>{{ t('savings.deposit.note') }}</span>
+        <input v-model="recordNote" type="text" autocomplete="off" />
+      </label>
+      <p class="reason-text">{{ t('savings.deposit.confirmNote') }}</p>
+      <div class="savings-deposit-form__actions">
+        <button class="primary-action" type="submit" :disabled="recordSaving">
+          {{ recordSubmitLabel }}
+        </button>
+        <button type="button" @click="closeRecordForm">
+          {{ t('savings.deposit.cancel') }}
+        </button>
+      </div>
+    </form>
+
+    <form
+      class="savings-form"
+      data-testid="savings-form"
+      tabindex="-1"
+      @submit.prevent="submit"
+    >
       <label>
         <span>{{ t('savings.amount') }}</span>
         <input
@@ -267,6 +642,7 @@ async function submit() {
                 <th>{{ t('savings.income') }}</th>
                 <th>{{ t('savings.available') }}</th>
                 <th>{{ t('savings.source') }}</th>
+                <th>{{ t('savings.deposit.actions') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -291,9 +667,18 @@ async function submit() {
                     </template>
                     <template v-else>—</template>
                   </td>
+                  <td>
+                    <button
+                      type="button"
+                      :data-testid="`record-${row.offer_key}`"
+                      @click="recordFromComparison(row)"
+                    >
+                      {{ t('savings.deposit.record') }}
+                    </button>
+                  </td>
                 </tr>
                 <tr class="explanation-row">
-                  <td colspan="5">
+                  <td colspan="6">
                     <details>
                       <summary>{{ t('savings.details') }}</summary>
                       <div class="explanation-body">

@@ -54,10 +54,15 @@ YAML / HTTP spec
   реализация в `storage/postgres/catalog_repository.py`. Decimal-контракт ADR-NEXT-04.
   Пилот сбережений переиспользует этот контур: договорные поля вклада остаются
   versioned, а публикация общих условий — отдельная операция оператора.
+- `src/vectorx/accounts/` — ручной учёт капитала: счёт, позиция и append-only
+  версии значения. Пилот сбережений записывает фактические вклады здесь:
+  `capital_deposit_records` содержит срок и lifecycle один-к-одному к позиции,
+  а размещённая сумма остаётся только в `capital_position_versions.quantity`.
 - `src/vectorx/savings/` — предметная логика пилота сбережений: сравнение
   рублёвых вкладов на одну сумму, дату открытия и дату доступности. Расчёт
   переиспользует `simple_deposit`/`capitalizing_deposit`, группирует строки по
-  дате окончания и не создаёт общего места между разными датами.
+  дате окончания и не создаёт общего места между разными датами. Учёт открытых
+  вкладов и их сроков переиспользует `AccountsService`/`AccountsRepository`.
 - `src/vectorx/calculation/` — расчётный контур (этап 3): контракт результата
   (`ok | unavailable | error` + машинная причина), версионированные методики
   MTH-CORE/DEP/OFZ/MET, сравнение инструментов и детерминированный рейтинг
@@ -88,7 +93,8 @@ YAML / HTTP spec
 - `api/routers/catalog.py` — контур данных этапа 2: owner-scoped снимки, условия,
   котировки, правила, календарь и операторская публикация пилотных вкладов;
 - `api/routers/savings.py` — HTTP-контракт пилота сбережений
-  `POST /savings-pilot/compare`; старый `/compare` не изменяется молча;
+  `POST /savings-pilot/compare` и `/savings-pilot/deposits*`; старый `/compare`
+  не изменяется молча;
 - `api/routers/compare.py` — сравнение инструментов этапа 3: `POST /compare`
   (порядок вычисляет backend) и `POST /compare/early-exit` (what-if сценарий).
 
@@ -101,6 +107,14 @@ generic и не зависит от HTTP.
 `research_market_data_snapshots`, `research_strategy_selections`,
 `automation_configs`, `automation_orders`, `automation_events`,
 `automation_global_stops`.
+
+Пилот сбережений дополняет контур `capital_accounts` таблицами
+`capital_deposit_records` (уникальная связь с позицией, срок, статус и
+owner-scoped идемпотентный ключ) и `capital_deposit_record_versions`
+(append-only история метаданных). Создание счёта, позиции, первой версии
+суммы и метаданных, а также закрытие/продление выполняются одной транзакцией.
+Закрытие/продление архивирует счёт старого вклада, поэтому закрытая запись
+исключается из активной оценки; дата окончания сама по себе не меняет остаток.
 
 - Частые метрики хранятся колонками, остальные данные — JSONB.
 - Raw trades создаются только при `storage.store_trades=true`.

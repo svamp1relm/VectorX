@@ -22,6 +22,12 @@ from vectorx.accounts.models import (
     Position,
     PositionVersion,
     Reconciliation,
+    SavingsDepositCorrectionInput,
+    SavingsDepositCreateInput,
+    SavingsDepositExtensionResult,
+    SavingsDepositVersion,
+    SavingsDepositView,
+    SavingsDepositWriteResult,
     Transfer,
 )
 from vectorx.accounts.valuation import FxRateRecord
@@ -102,6 +108,53 @@ class AccountsRepository(Protocol):
     def list_current_versions(
         self, position_ids: Sequence[int]
     ) -> tuple[PositionVersion, ...]: ...
+
+    # ---- savings-pilot deposit records (pilot step 3) -----------------------
+
+    def find_savings_deposit_by_request(
+        self, *, owner_id: int | None, request_key: str
+    ) -> SavingsDepositView | None: ...
+
+    def insert_savings_deposit(
+        self, values: SavingsDepositCreateInput, *, now: datetime
+    ) -> SavingsDepositWriteResult: ...
+
+    def get_savings_deposit(
+        self, deposit_id: int, *, owner_scope: int | None
+    ) -> SavingsDepositView | None: ...
+
+    def list_savings_deposits(
+        self, *, owner_scope: int | None, include_closed: bool
+    ) -> tuple[SavingsDepositView, ...]: ...
+
+    def correct_savings_deposit(
+        self,
+        deposit_id: int,
+        values: SavingsDepositCorrectionInput,
+        *,
+        now: datetime,
+    ) -> SavingsDepositView | None: ...
+
+    def close_savings_deposit(
+        self,
+        deposit_id: int,
+        *,
+        closed_on: date | None,
+        reason: str,
+        now: datetime,
+    ) -> SavingsDepositView | None: ...
+
+    def extend_savings_deposit(
+        self,
+        deposit_id: int,
+        values: SavingsDepositCreateInput,
+        *,
+        now: datetime,
+    ) -> SavingsDepositExtensionResult | None: ...
+
+    def list_savings_deposit_versions(
+        self, deposit_id: int
+    ) -> tuple[SavingsDepositVersion, ...]: ...
 
     # ---- imports (stage 4, step 2) ------------------------------------------
 

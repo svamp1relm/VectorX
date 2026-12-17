@@ -80,6 +80,7 @@ class SavingsComparisonRequest:
 @dataclass(frozen=True, slots=True)
 class SavingsComparisonRow:
     offer_key: str
+    deposit_terms_id: int | None
     source: SavingsOfferSource
     bank_name: str
     product_name: str
@@ -201,6 +202,7 @@ class SavingsComparisonService:
         if terms is None:
             return SavingsComparisonRow(
                 offer_key=f"deposit:snapshot:{point.provenance.snapshot_version if point.provenance else 'unknown'}",
+                deposit_terms_id=None,
                 source=SavingsOfferSource.CATALOG,
                 bank_name="—",
                 product_name="Условия недоступны",
@@ -230,6 +232,7 @@ class SavingsComparisonService:
             )
         return self._offer_row(
             offer_key=f"deposit:{terms.id}",
+            deposit_terms_id=terms.id,
             source=SavingsOfferSource.CATALOG,
             bank_name=terms.bank_name,
             product_name=terms.product_name,
@@ -260,6 +263,7 @@ class SavingsComparisonService:
     ) -> SavingsComparisonRow:
         return self._offer_row(
             offer_key="manual:1",
+            deposit_terms_id=None,
             source=SavingsOfferSource.MANUAL,
             bank_name=offer.bank_name,
             product_name=offer.product_name,
@@ -286,6 +290,7 @@ class SavingsComparisonService:
         self,
         *,
         offer_key: str,
+        deposit_terms_id: int | None,
         source: SavingsOfferSource,
         bank_name: str,
         product_name: str,
@@ -445,6 +450,7 @@ class SavingsComparisonService:
         )
         return SavingsComparisonRow(
             offer_key=offer_key,
+            deposit_terms_id=deposit_terms_id,
             source=source,
             bank_name=bank_name,
             product_name=product_name,

@@ -1,11 +1,21 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePreferences } from '../preferences'
-import type { SavingsComparisonResponse } from '../types'
+import type { SavingsComparisonResponse, SavingsDeposit } from '../types'
 
 const compareSavingsPilot = vi.fn()
+const listSavingsDeposits = vi.fn()
+const createSavingsDeposit = vi.fn()
+const correctSavingsDeposit = vi.fn()
+const closeSavingsDeposit = vi.fn()
+const extendSavingsDeposit = vi.fn()
 vi.mock('../api', () => ({
   compareSavingsPilot: (...args: unknown[]) => compareSavingsPilot(...args),
+  listSavingsDeposits: (...args: unknown[]) => listSavingsDeposits(...args),
+  createSavingsDeposit: (...args: unknown[]) => createSavingsDeposit(...args),
+  correctSavingsDeposit: (...args: unknown[]) => correctSavingsDeposit(...args),
+  closeSavingsDeposit: (...args: unknown[]) => closeSavingsDeposit(...args),
+  extendSavingsDeposit: (...args: unknown[]) => extendSavingsDeposit(...args),
 }))
 
 const { default: SavingsView } = await import('./SavingsView.vue')
@@ -28,6 +38,7 @@ const response: SavingsComparisonResponse = {
       rows: [
         {
           offer_key: 'deposit:1',
+          deposit_terms_id: 1,
           source: 'catalog',
           bank_name: 'Bank A',
           product_name: 'Срочный вклад',
@@ -87,6 +98,28 @@ const response: SavingsComparisonResponse = {
   notes: ['Налог не рассчитывается: основная цифра — сумма до налога.'],
 }
 
+const deposits: SavingsDeposit[] = [
+  {
+    id: 12,
+    bank_name: 'Bank A',
+    product_name: 'Срочный вклад',
+    amount: '100000.00',
+    currency: 'RUB',
+    opening_date: '2025-12-20',
+    maturity_date: '2026-02-01',
+    status: 'active',
+    maturity_state: 'overdue',
+    deposit_terms_id: 1,
+    account_id: 30,
+    position_id: 40,
+    closed_at: null,
+    closed_on: null,
+    closed_reason: null,
+    created_at: '2025-12-20T10:00:00Z',
+    updated_at: '2025-12-20T10:00:00Z',
+  },
+]
+
 async function submit(wrapper: ReturnType<typeof mount>) {
   const dates = wrapper.findAll('form input[type="date"]')
   await dates[0].setValue('2026-01-31')
@@ -101,6 +134,7 @@ describe('SavingsView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     preferences.setLocale('ru')
+    listSavingsDeposits.mockResolvedValue([])
   })
 
   it('submits canonical decimals and renders grouped backend results', async () => {
@@ -149,5 +183,57 @@ describe('SavingsView', () => {
 
     expect(wrapper.find('[role="alert"]').text()).toContain('INVALID_AMOUNT')
     expect(wrapper.find('[data-testid="savings-group-2027-01-31"]').exists()).toBe(false)
+  })
+
+  it('loads recorded deposits and shows overdue maturity separately', async () => {
+    listSavingsDeposits.mockResolvedValue(deposits)
+    const wrapper = mount(SavingsView)
+    await flushPromises()
+
+    expect(listSavingsDeposits).toHaveBeenCalledWith(true)
+    expect(wrapper.find('[data-testid="deposit-12"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="deposit-12"]').text()).toContain('Bank A — Срочный вклад')
+    expect(wrapper.find('[data-testid="deposit-12"]').text()).toContain('100 000,00')
+    expect(wrapper.find('[data-testid="deposit-12"]').text()).toContain(
+      'Дата окончания прошла',
+    )
+  })
+
+  it('records a deposit from a comparison result after confirmation', async () => {
+    compareSavingsPilot.mockResolvedValue(response)
+    const wrapper = mount(SavingsView)
+    await submit(wrapper)
+
+    await wrapper.find('[data-testid="record-deposit:1"]').trigger('click')
+    await wrapper.find('[data-testid="savings-deposit-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(createSavingsDeposit).toHaveBeenCalledOnce()
+    expect(createSavingsDeposit.mock.calls[0][0]).toMatchObject({
+      bank_name: 'Bank A',
+      product_name: 'Срочный вклад',
+      amount: '100000',
+      opening_date: '2026-01-31',
+      maturity_date: '2027-01-31',
+      deposit_terms_id: 1,
+    })
+    expect(typeof createSavingsDeposit.mock.calls[0][0].request_key).toBe('string')
+  })
+
+  it('sends a correction from the edit form', async () => {
+    listSavingsDeposits.mockResolvedValue(deposits)
+    const wrapper = mount(SavingsView)
+    await flushPromises()
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Исправить')!.trigger('click')
+    await wrapper.find('[data-testid="savings-deposit-form"] input[inputmode="decimal"]').setValue('95 000,50')
+    await wrapper.find('[data-testid="savings-deposit-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(correctSavingsDeposit).toHaveBeenCalledWith(12, expect.objectContaining({
+      amount: '95000.50',
+      bank_name: 'Bank A',
+      maturity_date: '2026-02-01',
+    }))
   })
 })

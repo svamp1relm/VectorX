@@ -850,6 +850,7 @@ export interface SavingsComparisonRequestPayload {
 
 export interface SavingsComparisonRow {
   offer_key: string
+  deposit_terms_id: number | null
   source: 'catalog' | 'manual'
   bank_name: string
   product_name: string
@@ -887,6 +888,53 @@ export interface SavingsComparisonResponse {
   groups: SavingsComparisonGroup[]
   unavailable: SavingsComparisonRow[]
   notes: string[]
+}
+
+export interface SavingsDepositPayload {
+  request_key?: string
+  bank_name: string
+  product_name?: string
+  amount: string
+  opening_date?: string | null
+  maturity_date?: string | null
+  deposit_terms_id?: number | null
+  note?: string
+}
+
+export type SavingsDepositStatus = 'active' | 'closed' | 'extended'
+export type SavingsDepositMaturityState =
+  | 'active'
+  | 'closed'
+  | 'extended'
+  | 'unknown'
+  | 'overdue'
+  | 'today'
+  | 'upcoming'
+
+export interface SavingsDeposit {
+  id: number
+  bank_name: string
+  product_name: string
+  amount: string
+  currency: 'RUB'
+  opening_date: string | null
+  maturity_date: string | null
+  status: SavingsDepositStatus
+  maturity_state: SavingsDepositMaturityState
+  deposit_terms_id: number | null
+  account_id: number
+  position_id: number
+  closed_at: string | null
+  closed_on: string | null
+  closed_reason: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SavingsDepositExtensionResponse {
+  old: SavingsDeposit
+  new: SavingsDeposit
+  created: boolean
 }
 
 export interface EarlyExitRequestPayload {

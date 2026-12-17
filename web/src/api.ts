@@ -78,6 +78,9 @@ import type {
   ResearchStrategySelectionPayload,
   SavingsComparisonRequestPayload,
   SavingsComparisonResponse,
+  SavingsDeposit,
+  SavingsDepositExtensionResponse,
+  SavingsDepositPayload,
   SensitivityRequest,
   SensitivityResult,
   WalkForwardRequest,
@@ -407,6 +410,53 @@ export function compareSavingsPilot(
   payload: SavingsComparisonRequestPayload,
 ): Promise<SavingsComparisonResponse> {
   return postJson<SavingsComparisonResponse>('/savings-pilot/compare', payload)
+}
+
+export function listSavingsDeposits(
+  includeClosed = false,
+): Promise<SavingsDeposit[]> {
+  const query = includeClosed ? '?include_closed=true' : ''
+  return getJson<SavingsDeposit[]>(`/savings-pilot/deposits${query}`)
+}
+
+export function createSavingsDeposit(
+  payload: SavingsDepositPayload,
+): Promise<SavingsDeposit> {
+  return postJson<SavingsDeposit>('/savings-pilot/deposits', {
+    ...payload,
+    request_key: payload.request_key ?? newRequestKey(),
+  })
+}
+
+export function correctSavingsDeposit(
+  id: number,
+  payload: SavingsDepositPayload,
+): Promise<SavingsDeposit> {
+  return postJson<SavingsDeposit>(`/savings-pilot/deposits/${id}/corrections`, payload)
+}
+
+export function closeSavingsDeposit(
+  id: number,
+  payload: { confirm: boolean; closed_on?: string | null; reason?: string },
+): Promise<SavingsDeposit> {
+  return postJson<SavingsDeposit>(`/savings-pilot/deposits/${id}/close`, payload)
+}
+
+export function extendSavingsDeposit(
+  id: number,
+  payload: SavingsDepositPayload,
+): Promise<SavingsDepositExtensionResponse> {
+  return postJson<SavingsDepositExtensionResponse>(
+    `/savings-pilot/deposits/${id}/extension`,
+    { ...payload, request_key: payload.request_key ?? newRequestKey(), confirm: true },
+  )
+}
+
+function newRequestKey(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID()
+  }
+  return `savings-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 export function earlyExitScenario(payload: EarlyExitRequestPayload): Promise<EarlyExitResponse> {

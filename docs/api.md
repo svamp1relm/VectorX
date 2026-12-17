@@ -202,7 +202,7 @@ quarantined`) + `reason` вместо `value`. В auth-режиме снимки
   обязательные входы возвращаются как `status: "error"` с
   `FIELD_REQUIRED`/`TAX_UNKNOWN` — нули не подставляются.
 
-## Savings pilot (шаг 2)
+## Savings pilot (шаги 2–3)
 
 Специализированный контракт пилота не меняет поведение прежнего `/compare`.
 Все расчёты выполняет backend на `Decimal`; ответ группируется по дате
@@ -217,7 +217,8 @@ quarantined`) + `reason` вместо `value`. В auth-режиме снимки
 - Ответ: `{request, method_id, method_version, checked_at, groups,
   unavailable, notes}`. Каждая строка содержит `ending_amount_before_tax`,
   `income_before_tax`, `fees`, `tax_amount`, дату окончания/доступности,
-  досрочное закрытие, provenance и полное объяснение.
+  досрочное закрытие, provenance, `deposit_terms_id` для каталогного варианта
+  и полное объяснение.
 - Основная цифра — сумма к окончанию до налога после подтверждённых комиссий.
   `tax_amount` всегда `null` с причиной `TAX_NOT_CALCULATED`; налог не
   подставляется нулём и не считается по общей ставке `personal_income`.
@@ -231,6 +232,38 @@ quarantined`) + `reason` вместо `value`. В auth-режиме снимки
   `AMOUNT_OUT_OF_RANGE`.
 - Для будущей даты открытия ответ содержит предупреждение, что условия
   проверены на `checked_at` и банк может изменить их к открытию.
+
+### Записанные вклады
+
+- `POST /savings-pilot/deposits` — тело
+  `{request_key, bank_name, product_name?, amount, opening_date?,
+  maturity_date, deposit_terms_id?, note?}`, 201. Запись создаётся только как
+  подтверждённый факт: счёт, позиция, текущая сумма и метаданные срока пишутся
+  одной транзакцией. `request_key` — клиентский идемпотентный ключ; тот же
+  ключ с другим телом возвращает 400 `IDEMPOTENCY_CONFLICT`.
+- `GET /savings-pilot/deposits?include_closed=` — активные (и опционально
+  закрытые/продлённые) записи, отсортированные по ближайшей дате окончания;
+  неизвестная дата остаётся `null` и идёт после известных.
+- `GET /savings-pilot/deposits/{id}` — карточка записи; чужая/отсутствующая — 404.
+  Ответ содержит размещённую сумму, даты, `status`, `maturity_state`
+  (`upcoming | today | overdue | unknown | closed | extended`) и ссылку на
+  опубликованную версию условий, если она передана.
+- `POST /savings-pilot/deposits/{id}/corrections` — исправление фактических
+  полей. Сумма становится новой версией позиции, метаданные — новой версией
+  записи; прежние версии доступны в истории. Дата окончания может быть
+  дополнена для legacy-записи.
+- `POST /savings-pilot/deposits/{id}/close` — `{confirm, closed_on?, reason?}`;
+  без `confirm: true` — 400 `CONFIRMATION_REQUIRED`. Закрытие архивирует счёт,
+  исключает запись из активного списка и текущей оценки, но сохраняет историю.
+- `POST /savings-pilot/deposits/{id}/extension` — подтверждённое продление
+  `{confirm, request_key, …}`. Старая запись получает `extended` и архивируется,
+  новая создаётся в той же транзакции; ответ — `{old, new, created}`.
+- `GET /savings-pilot/deposits/{id}/history` — версии метаданных вклада.
+  История сумм остаётся в `positions/{position_id}/history`.
+
+Достижение даты окончания не меняет статус, остаток, продление или доступность
+денег. Размещённая сумма хранится один раз в текущей версии позиции;
+расчётный результат к окончанию не добавляется к стоимости портфеля.
 
 ## Accounts (этап 4)
 

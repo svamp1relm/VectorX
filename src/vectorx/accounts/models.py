@@ -53,6 +53,15 @@ class EntryStatus(str, Enum):
     CONFIRMED = "confirmed"
 
 
+class SavingsDepositStatus(str, Enum):
+    """Lifecycle of a recorded deposit. Passing the maturity date does not
+    change this status: money, renewal and availability require a user action."""
+
+    ACTIVE = "active"
+    CLOSED = "closed"
+    EXTENDED = "extended"
+
+
 @dataclass(frozen=True, slots=True)
 class Account:
     """A user-owned account (S2.1): organization, kind, original currency and
@@ -110,6 +119,101 @@ class PositionView:
 
     position: Position
     current: PositionVersion
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDeposit:
+    """Pilot deposit metadata attached one-to-one to a capital position.
+
+    The placed amount is never duplicated here: it is the current position
+    version quantity. ``request_hash`` makes a repeated client request with
+    the same key but a different payload an explicit conflict.
+    """
+
+    id: int
+    owner_id: int | None
+    account_id: int
+    position_id: int
+    request_key: str | None
+    request_hash: str | None
+    deposit_terms_id: int | None
+    product_name: str
+    opening_date: date | None
+    maturity_date: date | None
+    status: SavingsDepositStatus
+    closed_at: datetime | None
+    closed_on: date | None
+    closed_reason: str
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDepositView:
+    """Read projection of one recorded deposit."""
+
+    deposit: SavingsDeposit
+    account: Account
+    position: Position
+    current: PositionVersion
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDepositCreateInput:
+    owner_id: int | None
+    request_key: str
+    request_hash: str
+    organization: str
+    product_name: str
+    amount: Decimal
+    currency: str
+    opening_date: date | None
+    maturity_date: date
+    deposit_terms_id: int | None
+    note: str
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDepositCorrectionInput:
+    organization: str
+    product_name: str
+    amount: Decimal
+    currency: str
+    opening_date: date | None
+    maturity_date: date | None
+    deposit_terms_id: int | None
+    note: str
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDepositWriteResult:
+    view: SavingsDepositView
+    created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDepositExtensionResult:
+    old: SavingsDepositView
+    new: SavingsDepositWriteResult
+
+
+@dataclass(frozen=True, slots=True)
+class SavingsDepositVersion:
+    """Append-only history of deposit metadata. Amount history remains in
+    ``PositionVersion`` — there is only one source for the placed amount."""
+
+    id: int
+    deposit_id: int
+    version: int
+    supersedes_id: int | None
+    deposit_terms_id: int | None
+    product_name: str
+    opening_date: date | None
+    maturity_date: date | None
+    status: SavingsDepositStatus
+    closed_on: date | None
+    reason: str
+    created_at: datetime
 
 
 class ImportStatus(str, Enum):
