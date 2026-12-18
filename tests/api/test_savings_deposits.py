@@ -1,9 +1,18 @@
 """Savings-pilot deposit HTTP contract tests."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from api.dependencies import get_engine
 from api.main import app
 from fastapi.testclient import TestClient
+
+from vectorx.savings.comparison import PILOT_TIMEZONE
+from vectorx.savings.notifications import SavingsNotificationService
+from vectorx.storage.postgres.account_repository import PostgresAccountsRepository
+from vectorx.storage.postgres.savings_repository import (
+    PostgresSavingsNotificationRepository,
+)
 
 
 @pytest.fixture
@@ -152,3 +161,95 @@ def test_deposit_owner_isolation(authed_client):
     assert authed_client.get(
         f"/savings-pilot/deposits/{deposit_id}", headers=_auth(token_b)
     ).status_code == 404
+
+
+def test_notification_preferences_and_read_history(client, clean_postgres_engine):
+    assert client.get("/savings-pilot/notifications/preferences").json() == {
+        "enabled": False,
+        "updated_at": None,
+    }
+    enabled = client.put(
+        "/savings-pilot/notifications/preferences", json={"enabled": True}
+    )
+    assert enabled.status_code == 200
+    assert enabled.json()["enabled"] is True
+
+    today = datetime.now(UTC).astimezone(PILOT_TIMEZONE).date()
+    created = client.post(
+        "/savings-pilot/deposits",
+        json=_payload(
+            request_key="notification-api-key",
+            maturity_date=(today + timedelta(days=3)).isoformat(),
+        ),
+    )
+    assert created.status_code == 201, created.text
+
+    notification_service = SavingsNotificationService(
+        PostgresSavingsNotificationRepository(clean_postgres_engine),
+        PostgresAccountsRepository(clean_postgres_engine),
+    )
+    first = notification_service.evaluate_all()
+    second = notification_service.evaluate_all()
+    assert first["notifications_created"] == 1
+    assert second["notifications_created"] == 0
+
+    active = client.get("/savings-pilot/notifications").json()
+    assert len(active) == 1
+    assert active[0]["deposit"]["id"] == created.json()["id"]
+    assert active[0]["status"] == "active"
+    assert active[0]["deposit"]["amount"] == "100000.500000000000000000"
+
+    read = client.post(f"/savings-pilot/notifications/{active[0]['id']}/read")
+    assert read.status_code == 200
+    assert read.json()["status"] == "read"
+    assert client.get("/savings-pilot/notifications").json() == []
+    history = client.get(
+        "/savings-pilot/notifications", params={"include_history": "true"}
+    ).json()
+    assert [item["status"] for item in history] == ["read"]
+
+    disabled = client.put(
+        "/savings-pilot/notifications/preferences", json={"enabled": False}
+    )
+    assert disabled.json()["enabled"] is False
+    assert client.get("/savings-pilot/notifications").json() == []
+
+
+def test_notifications_are_isolated_by_owner(authed_client, clean_postgres_engine):
+    token_a = _register_and_token(authed_client, "notify-a@example.com")
+    token_b = _register_and_token(authed_client, "notify-b@example.com")
+    auth_a = _auth(token_a)
+    auth_b = _auth(token_b)
+
+    enabled = authed_client.put(
+        "/savings-pilot/notifications/preferences",
+        json={"enabled": True},
+        headers=auth_a,
+    )
+    assert enabled.status_code == 200
+
+    today = datetime.now(UTC).astimezone(PILOT_TIMEZONE).date()
+    created = authed_client.post(
+        "/savings-pilot/deposits",
+        json=_payload(
+            request_key="notification-isolation-key",
+            maturity_date=(today + timedelta(days=2)).isoformat(),
+        ),
+        headers=auth_a,
+    )
+    assert created.status_code == 201, created.text
+
+    SavingsNotificationService(
+        PostgresSavingsNotificationRepository(clean_postgres_engine),
+        PostgresAccountsRepository(clean_postgres_engine),
+    ).evaluate_all()
+
+    mine = authed_client.get("/savings-pilot/notifications", headers=auth_a).json()
+    assert [item["deposit_id"] for item in mine] == [created.json()["id"]]
+    assert authed_client.get("/savings-pilot/notifications", headers=auth_b).json() == []
+    assert (
+        authed_client.post(
+            f"/savings-pilot/notifications/{mine[0]['id']}/read", headers=auth_b
+        ).status_code
+        == 404
+    )

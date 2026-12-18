@@ -63,6 +63,9 @@ YAML / HTTP spec
   переиспользует `simple_deposit`/`capitalizing_deposit`, группирует строки по
   дате окончания и не создаёт общего места между разными датами. Учёт открытых
   вкладов и их сроков переиспользует `AccountsService`/`AccountsRepository`.
+  Внутренние напоминания об окончании считаются в `Europe/Moscow` через
+  `SavingsNotificationService`; задание `savings_notification_eval` выполняет
+  внешний планировщик командой `vectorx jobs run-due`.
 - `src/vectorx/calculation/` — расчётный контур (этап 3): контракт результата
   (`ok | unavailable | error` + машинная причина), версионированные методики
   MTH-CORE/DEP/OFZ/MET, сравнение инструментов и детерминированный рейтинг
@@ -93,8 +96,8 @@ YAML / HTTP spec
 - `api/routers/catalog.py` — контур данных этапа 2: owner-scoped снимки, условия,
   котировки, правила, календарь и операторская публикация пилотных вкладов;
 - `api/routers/savings.py` — HTTP-контракт пилота сбережений
-  `POST /savings-pilot/compare` и `/savings-pilot/deposits*`; старый `/compare`
-  не изменяется молча;
+  `POST /savings-pilot/compare`, `/savings-pilot/deposits*` и
+  `/savings-pilot/notifications*`; старый `/compare` не изменяется молча;
 - `api/routers/compare.py` — сравнение инструментов этапа 3: `POST /compare`
   (порядок вычисляет backend) и `POST /compare/early-exit` (what-if сценарий).
 
@@ -113,6 +116,10 @@ generic и не зависит от HTTP.
 owner-scoped идемпотентный ключ) и `capital_deposit_record_versions`
 (append-only история метаданных). Создание счёта, позиции, первой версии
 суммы и метаданных, а также закрытие/продление выполняются одной транзакцией.
+Напоминания пилота хранятся в `savings_notifications` с уникальным ключом
+`(COALESCE(owner_id, 0), deposit_id, maturity_date)` и сохраняют историю
+прочитанного/отключённого события; переключатель участника —
+`savings_notification_prefs`.
 Закрытие/продление архивирует счёт старого вклада, поэтому закрытая запись
 исключается из активной оценки; дата окончания сама по себе не меняет остаток.
 

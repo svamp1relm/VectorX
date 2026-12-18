@@ -8,6 +8,13 @@ from vectorx.savings.comparison import (
     SavingsComparisonService,
     SavingsMaturityGroup,
 )
+from vectorx.savings.notifications import (
+    SavingsNotification,
+    SavingsNotificationPreference,
+    SavingsNotificationService,
+    SavingsNotificationStatus,
+    SavingsNotificationView,
+)
 
 __all__ = [
     "ManualDepositOffer",
@@ -16,4 +23,9 @@ __all__ = [
     "SavingsComparisonRow",
     "SavingsComparisonService",
     "SavingsMaturityGroup",
+    "SavingsNotification",
+    "SavingsNotificationPreference",
+    "SavingsNotificationService",
+    "SavingsNotificationStatus",
+    "SavingsNotificationView",
 ]

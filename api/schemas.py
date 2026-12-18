@@ -175,6 +175,14 @@ class SavingsDepositExtensionRequest(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class SavingsNotificationPreferenceRequest(BaseModel):
+    """One in-app reminder switch; external channels are out of pilot scope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
 class TaxRuleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

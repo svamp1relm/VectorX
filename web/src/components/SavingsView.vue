@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Savings pilot (steps 2–3): comparison and recorded deposits. All monetary
-// calculations, applicability checks, sorting and lifecycle rules are backend-only.
+// Savings pilot (steps 2–4): comparison, recorded deposits and in-app maturity
+// reminders. All monetary calculations, applicability checks, sorting and
+// lifecycle rules are backend-only.
 import { computed, onMounted, ref } from 'vue'
 import {
   closeSavingsDeposit,
@@ -8,7 +9,11 @@ import {
   correctSavingsDeposit,
   createSavingsDeposit,
   extendSavingsDeposit,
+  getSavingsNotificationPreference,
   listSavingsDeposits,
+  listSavingsNotifications,
+  markSavingsNotificationRead,
+  setSavingsNotificationPreference,
 } from '../api'
 import { usePreferences } from '../preferences'
 import type {
@@ -16,6 +21,8 @@ import type {
   SavingsComparisonRow,
   SavingsDeposit,
   SavingsDepositPayload,
+  SavingsNotification,
+  SavingsNotificationPreference,
 } from '../types'
 
 const { locale, t } = usePreferences()
@@ -40,6 +47,14 @@ const result = ref<SavingsComparisonResponse | null>(null)
 const deposits = ref<SavingsDeposit[]>([])
 const depositsLoading = ref(true)
 const depositErrorMessage = ref('')
+const notifications = ref<SavingsNotification[]>([])
+const notificationsLoading = ref(true)
+const notificationErrorMessage = ref('')
+const notificationPreference = ref<SavingsNotificationPreference>({
+  enabled: false,
+  updated_at: null,
+})
+const notificationSaving = ref(false)
 type RecordMode = 'create' | 'edit' | 'close' | 'extend'
 const recordMode = ref<RecordMode | null>(null)
 const recordId = ref<number | null>(null)
@@ -67,6 +82,9 @@ const closedDeposits = computed(() =>
   deposits.value.filter((deposit) => deposit.status !== 'active'),
 )
 const nearestDeposit = computed(() => activeDeposits.value[0] ?? null)
+const activeNotifications = computed(() =>
+  notifications.value.filter((notification) => notification.status === 'active'),
+)
 const recordFormVisible = computed(() => recordMode.value !== null)
 const recordFormTitle = computed(() => {
   if (recordMode.value === 'edit') return t('savings.deposit.form.edit')
@@ -164,6 +182,14 @@ function reasonText(reason: string): string {
   return (locale.value === 'ru' ? ru : en)[reason] ?? reason
 }
 
+function today(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function laterDate(first: string, second: string | null): string {
+  return second !== null && second > first ? second : first
+}
+
 async function loadDeposits() {
   depositsLoading.value = true
   depositErrorMessage.value = ''
@@ -176,7 +202,56 @@ async function loadDeposits() {
   }
 }
 
-onMounted(loadDeposits)
+async function loadNotifications() {
+  notificationsLoading.value = true
+  notificationErrorMessage.value = ''
+  try {
+    const [preference, events] = await Promise.all([
+      getSavingsNotificationPreference(),
+      listSavingsNotifications(),
+    ])
+    notificationPreference.value = preference
+    notifications.value = events
+  } catch (error) {
+    notificationErrorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    notificationsLoading.value = false
+  }
+}
+
+async function toggleNotifications() {
+  notificationSaving.value = true
+  notificationErrorMessage.value = ''
+  const enabled = !notificationPreference.value.enabled
+  try {
+    notificationPreference.value = await setSavingsNotificationPreference(enabled)
+    notifications.value = await listSavingsNotifications()
+  } catch (error) {
+    notificationErrorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    notificationSaving.value = false
+  }
+}
+
+async function markNotificationRead(notification: SavingsNotification) {
+  notificationSaving.value = true
+  notificationErrorMessage.value = ''
+  try {
+    const updated = await markSavingsNotificationRead(notification.id)
+    notifications.value = notifications.value.map((item) =>
+      item.id === updated.id ? updated : item,
+    )
+  } catch (error) {
+    notificationErrorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    notificationSaving.value = false
+  }
+}
+
+onMounted(() => {
+  void loadDeposits()
+  void loadNotifications()
+})
 
 function focusComparison() {
   const form = document.querySelector('[data-testid="savings-form"]') as HTMLElement | null
@@ -186,10 +261,15 @@ function focusComparison() {
 
 function compareAgain(deposit: SavingsDeposit) {
   amount.value = deposit.amount
-  openingDate.value = new Date().toISOString().slice(0, 10)
-  availableBy.value = deposit.maturity_date ?? new Date().toISOString().slice(0, 10)
+  const renewalDate = laterDate(today(), deposit.maturity_date)
+  openingDate.value = renewalDate
+  availableBy.value = renewalDate
   recordMode.value = null
   focusComparison()
+}
+
+function openNotificationComparison(notification: SavingsNotification) {
+  compareAgain(notification.deposit)
 }
 
 function openRecordForm(mode: RecordMode, deposit?: SavingsDeposit) {
@@ -370,6 +450,76 @@ async function submit() {
       <h1>{{ t('savings.title') }}</h1>
       <p class="page-intro__lead">{{ t('savings.intro') }}</p>
     </div>
+
+    <section
+      class="savings-home savings-notifications"
+      data-testid="savings-notifications"
+      aria-labelledby="savings-notifications-title"
+    >
+      <div class="savings-home__header">
+        <div>
+          <h2 id="savings-notifications-title">
+            {{ t('savings.notifications.title') }}
+          </h2>
+          <p class="reason-text">{{ t('savings.notifications.note') }}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="notificationPreference.enabled"
+          :class="{ 'toggle-on': notificationPreference.enabled }"
+          :disabled="notificationSaving"
+          data-testid="savings-notification-toggle"
+          @click="toggleNotifications"
+        >
+          {{ t('savings.notifications.toggle') }}
+        </button>
+      </div>
+
+      <p v-if="notificationsLoading" class="reason-text">
+        {{ t('savings.notifications.loading') }}
+      </p>
+      <p v-else-if="notificationErrorMessage" role="alert" class="error-state">
+        {{ notificationErrorMessage }}
+      </p>
+      <p v-else-if="activeNotifications.length === 0" class="reason-text">
+        {{ t('savings.notifications.empty') }}
+      </p>
+
+      <ul v-else class="deposit-list">
+        <li
+          v-for="notification in activeNotifications"
+          :key="notification.id"
+          :data-testid="`savings-notification-${notification.id}`"
+        >
+          <div>
+            <strong>{{ depositTitle(notification.deposit) }}</strong>
+            <p class="reason-text">{{ t('savings.notifications.ready') }}</p>
+            <p class="reason-text">
+              {{ formatMoney(notification.deposit.amount) }} ₽ ·
+              {{ t('savings.maturity') }}: {{ formatDate(notification.maturity_date) }}
+            </p>
+          </div>
+          <div class="deposit-list__actions">
+            <button
+              type="button"
+              class="primary-action"
+              :data-testid="`open-notification-${notification.id}`"
+              @click="openNotificationComparison(notification)"
+            >
+              {{ t('savings.notifications.openComparison') }}
+            </button>
+            <button
+              type="button"
+              :disabled="notificationSaving"
+              @click="markNotificationRead(notification)"
+            >
+              {{ t('savings.notifications.markRead') }}
+            </button>
+          </div>
+        </li>
+      </ul>
+    </section>
 
     <section
       class="savings-home"

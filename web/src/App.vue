@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import AccountsView from './components/AccountsView.vue'
 import AutomationView from './components/AutomationView.vue'
 import BalanceView from './components/BalanceView.vue'
@@ -31,6 +31,31 @@ const selectedBatchId = ref<number | null>(null)
 const selectedExperimentName = ref('')
 const activeCheck = ref<ResearchCheck>(null)
 const { locale, theme, setLocale, setTheme, t } = usePreferences()
+
+const routeNames: View[] = [
+  'experiments',
+  'batches',
+  'compare',
+  'savings',
+  'accounts',
+  'balance',
+  'automation',
+  'guide',
+]
+
+function viewFromHash(): View | null {
+  const route = window.location.hash.slice(1)
+  return routeNames.includes(route as View) ? (route as View) : null
+}
+
+function syncHashRoute() {
+  window.history.replaceState(null, '', `#${view.value}`)
+}
+
+function handleHashChange() {
+  const route = viewFromHash()
+  if (route !== null) view.value = route
+}
 
 function resetSelection() {
   selectedId.value = null
@@ -88,6 +113,22 @@ function openCheck(check: Exclude<ResearchCheck, null>, name: string) {
   selectedExperimentName.value = name
   activeCheck.value = check
 }
+
+watch(view, syncHashRoute)
+
+onMounted(() => {
+  const route = viewFromHash()
+  if (route !== null) {
+    view.value = route
+  } else {
+    syncHashRoute()
+  }
+  window.addEventListener('hashchange', handleHashChange)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('hashchange', handleHashChange)
+})
 </script>
 
 <template>

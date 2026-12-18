@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { usePreferences } from './preferences'
@@ -31,6 +32,7 @@ describe('App', () => {
 
   beforeEach(() => {
     window.localStorage.clear()
+    window.location.hash = '#experiments'
     preferences.setLocale('en')
     preferences.setTheme('light')
   })
@@ -93,6 +95,15 @@ describe('App', () => {
     await viewSwitch.findAll('button')[3].trigger('click')
 
     expect(wrapper.findComponent({ name: 'SavingsView' }).exists()).toBe(true)
+  })
+
+  it('restores the savings section from a non-sensitive hash route', async () => {
+    window.location.hash = '#savings'
+    const wrapper = mount(App)
+    await nextTick()
+
+    expect(wrapper.findComponent({ name: 'SavingsView' }).exists()).toBe(true)
+    expect(window.location.hash).toBe('#savings')
   })
 
   it('opens the accounts view from the main navigation', async () => {

@@ -135,6 +135,20 @@ def _build_balance_service(engine):
     )
 
 
+def _build_savings_notification_service(engine):
+    """Wire the pilot's in-app maturity reminder evaluation."""
+    from vectorx.savings.notifications import SavingsNotificationService
+    from vectorx.storage.postgres.account_repository import PostgresAccountsRepository
+    from vectorx.storage.postgres.savings_repository import (
+        PostgresSavingsNotificationRepository,
+    )
+
+    return SavingsNotificationService(
+        PostgresSavingsNotificationRepository(engine),
+        PostgresAccountsRepository(engine),
+    )
+
+
 def _jobs_run_due_command(limit: int) -> int:
     db_url = _require_database_url()
 
@@ -158,6 +172,7 @@ def _jobs_run_due_command(limit: int) -> int:
             PostgresJobRepository(engine),
             connections=connections,
             balance=_build_balance_service(engine),
+            savings_notifications=_build_savings_notification_service(engine),
         ).run_due(limit=limit)
     finally:
         engine.dispose()

@@ -33,6 +33,7 @@ from vectorx.balance.errors import (
 from vectorx.catalog.errors import CatalogError, CatalogNotFoundError
 from vectorx.core.errors import VectorXError
 from vectorx.research.errors import ResearchError, ResearchNotFoundError
+from vectorx.savings.errors import SavingsError, SavingsNotFoundError
 
 app = FastAPI(title="VectorX API")
 
@@ -45,7 +46,7 @@ _cors_origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Content-Type"],
 )
 
@@ -139,6 +140,20 @@ async def automation_forbidden_handler(
 async def automation_error_handler(
     _request: Request, exc: AutomationError
 ) -> JSONResponse:
+    return JSONResponse(
+        status_code=400, content={"detail": str(exc), "reason": exc.reason}
+    )
+
+
+@app.exception_handler(SavingsNotFoundError)
+async def savings_not_found_handler(
+    _request: Request, exc: SavingsNotFoundError
+) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(SavingsError)
+async def savings_error_handler(_request: Request, exc: SavingsError) -> JSONResponse:
     return JSONResponse(
         status_code=400, content={"detail": str(exc), "reason": exc.reason}
     )

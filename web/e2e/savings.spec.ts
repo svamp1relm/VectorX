@@ -1,6 +1,23 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
 
 const apiBase = process.env.E2E_API_BASE ?? 'http://127.0.0.1:8001'
+const repositoryRoot = path.resolve(process.cwd(), '..')
+
+function runVectorx(arguments_: string[]): string {
+  return execFileSync('uv', ['run', 'vectorx', ...arguments_], {
+    cwd: repositoryRoot,
+    env: process.env,
+    encoding: 'utf8',
+  })
+}
+
+function isoDateInDays(days: number): string {
+  const value = new Date()
+  value.setDate(value.getDate() + days)
+  return value.toISOString().slice(0, 10)
+}
 
 async function expectDemoCatalog(request: APIRequestContext) {
   const response = await request.get(
@@ -93,4 +110,62 @@ test('compares the demo deposit catalog and a bank offer in the UI', async ({
     () => document.documentElement.scrollWidth <= window.innerWidth + 1,
   )
   expect(pageFitsNarrowScreen).toBe(true)
+})
+
+test('creates one maturity reminder and returns to a fresh comparison', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/#savings')
+  await expect(page.getByTestId('savings-form')).toBeVisible()
+
+  const reminderToggle = page.getByTestId('savings-notification-toggle')
+  await reminderToggle.click()
+  await expect(reminderToggle).toHaveAttribute('aria-checked', 'true')
+
+  await page.getByTestId('add-existing-deposit').click()
+  const depositForm = page.getByTestId('savings-deposit-form')
+  await depositForm.getByLabel('Bank').fill('Reminder Bank')
+  await depositForm.getByLabel('Product').fill('Reminder deposit')
+  await depositForm.getByLabel('Placed amount (RUB)').fill('50 000')
+  await depositForm.getByLabel('Maturity date').fill(isoDateInDays(3))
+  await depositForm.getByRole('button', { name: 'Save deposit' }).click()
+  await expect(page.getByTestId('savings-deposits')).toContainText(
+    'Reminder Bank — Reminder deposit',
+  )
+
+  runVectorx(['jobs', 'run-due'])
+  runVectorx(['jobs', 'run-due'])
+  await page.reload()
+
+  const reminders = page.getByTestId('savings-notifications')
+  await expect(reminders).toContainText('The deposit ends soon')
+  await expect(reminders.getByRole('listitem')).toHaveCount(1)
+
+  await reminders.getByRole('button', { name: 'Compare with current offers' }).click()
+  await expect(page.getByLabel('Amount (RUB)')).toHaveValue(/^50000(?:\.0+)?$/)
+
+  runVectorx([
+    'savings-pilot',
+    'seed-demo',
+    '--file',
+    'configs/savings-pilot/demo-deposit-catalog-v2.json',
+  ])
+  await page
+    .getByTestId('savings-form')
+    .getByRole('button', { name: 'Compare deposits' })
+    .click()
+  const simpleGroup = page
+    .locator('[data-testid^="savings-group-"]')
+    .filter({ hasText: 'Демо: Простой вклад' })
+  await expect(simpleGroup).toBeVisible()
+  await expect(simpleGroup).toContainText('54 710,96')
+
+  await reminders.getByRole('button', { name: 'Mark as read' }).click()
+  await expect(reminders).toContainText('No active reminders')
+  runVectorx(['jobs', 'run-due'])
+  await page.reload()
+  await expect(page.getByTestId('savings-notifications')).toContainText(
+    'No active reminders',
+  )
 })

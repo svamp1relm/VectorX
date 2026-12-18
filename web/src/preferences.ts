@@ -656,6 +656,16 @@ const messages: Record<Locale, Record<string, string>> = {
     'savings.reasons': 'Reasons',
     'savings.earlyRedemption': 'Early closure',
     'savings.loading': 'Calculating…',
+    'savings.notifications.title': 'Maturity reminders',
+    'savings.notifications.note':
+      'One in-app reminder appears 0–7 days before maturity. Turning it off keeps the read history.',
+    'savings.notifications.toggle': 'Remind in the app',
+    'savings.notifications.loading': 'Loading reminders…',
+    'savings.notifications.empty': 'No active reminders.',
+    'savings.notifications.ready':
+      'The deposit ends soon. Compare the current catalog before deciding.',
+    'savings.notifications.openComparison': 'Compare with current offers',
+    'savings.notifications.markRead': 'Mark as read',
     'savings.deposit.title': 'My deposits',
     'savings.deposit.empty': 'No recorded deposits yet. The main action is comparing offers.',
     'savings.deposit.nearest': 'Nearest maturity',
@@ -1461,6 +1471,16 @@ const messages: Record<Locale, Record<string, string>> = {
     'savings.reasons': 'Причины',
     'savings.earlyRedemption': 'Досрочное закрытие',
     'savings.loading': 'Расчёт…',
+    'savings.notifications.title': 'Напоминания об окончании',
+    'savings.notifications.note':
+      'Одно уведомление в приложении появляется за 0–7 дней до окончания. Выключение сохраняет историю прочитанного.',
+    'savings.notifications.toggle': 'Напоминать в приложении',
+    'savings.notifications.loading': 'Загрузка напоминаний…',
+    'savings.notifications.empty': 'Активных напоминаний нет.',
+    'savings.notifications.ready':
+      'Вклад скоро заканчивается. Сравните актуальный каталог, прежде чем решать.',
+    'savings.notifications.openComparison': 'Сравнить с актуальными предложениями',
+    'savings.notifications.markRead': 'Отметить прочитанным',
     'savings.deposit.title': 'Мои вклады',
     'savings.deposit.empty': 'Записанных вкладов пока нет. Главное действие — сравнение предложений.',
     'savings.deposit.nearest': 'Ближайшее окончание',

@@ -17,6 +17,7 @@ from api.dependencies import (
     get_auth_context,
     get_catalog_service,
     get_savings_comparison_service,
+    get_savings_notification_service,
 )
 from api.schemas import (
     SavingsComparisonRequest,
@@ -24,6 +25,7 @@ from api.schemas import (
     SavingsDepositCorrectionRequest,
     SavingsDepositCreateRequest,
     SavingsDepositExtensionRequest,
+    SavingsNotificationPreferenceRequest,
 )
 from vectorx.accounts.models import SavingsDepositStatus, SavingsDepositView
 from vectorx.accounts.service import AccountsService
@@ -39,6 +41,7 @@ from vectorx.savings.comparison import (
 from vectorx.savings.comparison import (
     SavingsComparisonRequest as SavingsComparisonRequestDomain,
 )
+from vectorx.savings.notifications import SavingsNotificationService
 
 router = APIRouter(prefix="/savings-pilot", tags=["savings-pilot"])
 
@@ -174,6 +177,35 @@ def _deposit_version(version) -> dict[str, Any]:
     }
 
 
+def _notification(view) -> dict[str, Any]:
+    notification = view.notification
+    return {
+        "id": notification.id,
+        "owner_id": notification.owner_id,
+        "deposit_id": notification.deposit_id,
+        "maturity_date": notification.maturity_date.isoformat(),
+        "status": notification.status.value,
+        "reason": notification.reason,
+        "created_at": notification.created_at.isoformat(),
+        "read_at": notification.read_at.isoformat()
+        if notification.read_at is not None
+        else None,
+        "deactivated_at": notification.deactivated_at.isoformat()
+        if notification.deactivated_at is not None
+        else None,
+        "deposit": _deposit(view.deposit),
+    }
+
+
+def _notification_preference(preference) -> dict[str, Any]:
+    return {
+        "enabled": preference.enabled,
+        "updated_at": preference.updated_at.isoformat()
+        if preference.updated_at is not None
+        else None,
+    }
+
+
 def _require_published_offer(
     deposit_terms_id: int, catalog: CatalogService
 ) -> None:
@@ -258,6 +290,55 @@ def list_savings_deposits(
     ]
 
 
+@router.get("/notifications/preferences")
+def get_savings_notification_preference(
+    auth: AuthContext = Depends(get_auth_context),
+    service: SavingsNotificationService = Depends(get_savings_notification_service),
+) -> dict[str, Any]:
+    return _notification_preference(
+        service.notification_preference(auth.owner_id_on_create)
+    )
+
+
+@router.put("/notifications/preferences")
+def set_savings_notification_preference(
+    payload: SavingsNotificationPreferenceRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    service: SavingsNotificationService = Depends(get_savings_notification_service),
+) -> dict[str, Any]:
+    preference = service.set_notification_preference(
+        auth.owner_id_on_create, enabled=payload.enabled
+    )
+    return _notification_preference(preference)
+
+
+@router.get("/notifications")
+def list_savings_notifications(
+    include_history: bool = False,
+    auth: AuthContext = Depends(get_auth_context),
+    service: SavingsNotificationService = Depends(get_savings_notification_service),
+) -> list[dict[str, Any]]:
+    return [
+        _notification(view)
+        for view in service.list_notifications(
+            owner_scope=auth.owner_scope, include_history=include_history
+        )
+    ]
+
+
+@router.post("/notifications/{notification_id}/read")
+def mark_savings_notification_read(
+    notification_id: int,
+    auth: AuthContext = Depends(get_auth_context),
+    service: SavingsNotificationService = Depends(get_savings_notification_service),
+) -> dict[str, Any]:
+    return _notification(
+        service.mark_notification_read(
+            notification_id, owner_scope=auth.owner_scope
+        )
+    )
+
+
 @router.post("/deposits", status_code=201)
 def create_savings_deposit(
     payload: SavingsDepositCreateRequest,
@@ -300,6 +381,9 @@ def correct_savings_deposit(
     auth: AuthContext = Depends(get_auth_context),
     service: AccountsService = Depends(get_accounts_service),
     catalog: CatalogService = Depends(get_catalog_service),
+    notifications: SavingsNotificationService = Depends(
+        get_savings_notification_service
+    ),
 ) -> dict[str, Any]:
     if payload.deposit_terms_id is not None:
         _require_published_offer(payload.deposit_terms_id, catalog)
@@ -314,6 +398,7 @@ def correct_savings_deposit(
         deposit_terms_id=payload.deposit_terms_id,
         note=payload.note,
     )
+    notifications.invalidate_deposit(deposit_id, owner_scope=auth.owner_scope)
     return _deposit(view)
 
 
@@ -323,6 +408,9 @@ def close_savings_deposit(
     payload: SavingsDepositCloseRequest,
     auth: AuthContext = Depends(get_auth_context),
     service: AccountsService = Depends(get_accounts_service),
+    notifications: SavingsNotificationService = Depends(
+        get_savings_notification_service
+    ),
 ) -> dict[str, Any]:
     view = service.close_savings_deposit(
         deposit_id,
@@ -331,6 +419,7 @@ def close_savings_deposit(
         closed_on=payload.closed_on,
         reason=payload.reason,
     )
+    notifications.invalidate_deposit(deposit_id, owner_scope=auth.owner_scope)
     return _deposit(view)
 
 
@@ -341,6 +430,9 @@ def extend_savings_deposit(
     auth: AuthContext = Depends(get_auth_context),
     service: AccountsService = Depends(get_accounts_service),
     catalog: CatalogService = Depends(get_catalog_service),
+    notifications: SavingsNotificationService = Depends(
+        get_savings_notification_service
+    ),
 ) -> dict[str, Any]:
     if payload.deposit_terms_id is not None:
         _require_published_offer(payload.deposit_terms_id, catalog)
@@ -358,6 +450,7 @@ def extend_savings_deposit(
         note=payload.note,
         confirmed=payload.confirm,
     )
+    notifications.invalidate_deposit(deposit_id, owner_scope=auth.owner_scope)
     return {
         "old": _deposit(result.old),
         "new": _deposit(result.new.view),

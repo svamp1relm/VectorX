@@ -8,6 +8,7 @@ import pytest
 from vectorx.jobs.handlers import (
     AUDIT_RETENTION,
     BALANCE_EVAL,
+    SAVINGS_NOTIFICATION_EVAL,
     SESSION_CLEANUP,
     build_default_runner,
 )
@@ -261,6 +262,15 @@ class _StubBalanceService:
         return {"configs_evaluated": 1, "signals_created": 2}
 
 
+class _StubSavingsNotificationService:
+    def __init__(self):
+        self.calls = 0
+
+    def evaluate_all(self):
+        self.calls += 1
+        return {"notifications_created": 1}
+
+
 def test_balance_eval_registered_with_balance_service(repo, clock):
     balance = _StubBalanceService()
     runner = build_default_runner(repo, now=clock, balance=balance)
@@ -280,3 +290,15 @@ def test_balance_eval_not_registered_without_balance_service(repo, clock):
     runner = build_default_runner(repo, now=clock)
     runner.run_due()
     assert not any(key.startswith(BALANCE_EVAL) for key in repo.jobs)
+
+
+def test_savings_notification_eval_registered_with_service(repo, clock):
+    savings = _StubSavingsNotificationService()
+    runner = build_default_runner(repo, now=clock, savings_notifications=savings)
+
+    runner.run_due()
+
+    assert savings.calls == 1
+    job = repo.jobs[f"{SAVINGS_NOTIFICATION_EVAL}:2026-12-05"]
+    assert job.status == JobStatus.DONE
+    assert job.result == {"notifications_created": 1}

@@ -114,9 +114,10 @@ def test_jobs_run_due_executes_periodic_jobs_and_is_idempotent(
 
     assert main(["jobs", "run-due"]) == 0
     first = capsys.readouterr().out
-    # audit_retention + session_cleanup + balance_eval (stage 5)
-    assert "claimed: 3" in first
-    assert "done: 3" in first
+    # audit_retention + session_cleanup + balance_eval +
+    # savings_notification_eval (pilot step 4)
+    assert "claimed: 4" in first
+    assert "done: 4" in first
 
     assert main(["jobs", "run-due"]) == 0
     second = capsys.readouterr().out

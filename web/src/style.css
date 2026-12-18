@@ -867,6 +867,16 @@ canvas {
   color: var(--muted);
 }
 
+.savings-notifications [role='switch'] {
+  align-self: flex-start;
+  min-width: 170px;
+}
+
+.savings-notifications [role='switch'].toggle-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .deposit-list {
   display: grid;
   gap: 10px;

@@ -91,6 +91,7 @@ def clean_postgres_engine(postgres_engine: Engine) -> Engine:
     with postgres_engine.begin() as conn:
         conn.exec_driver_sql(
             "TRUNCATE TABLE runs, experiments, experiment_batches, jobs, "
+            "savings_notifications, savings_notification_prefs, "
             "sessions, password_reset_tokens, audit_events, users, "
             "balance_notification_prefs, balance_notifications, "
             "balance_signal_decisions, balance_signals, balance_plans, "

@@ -931,6 +931,26 @@ export interface SavingsDeposit {
   updated_at: string
 }
 
+export type SavingsNotificationStatus = 'active' | 'read' | 'inactive'
+
+export interface SavingsNotification {
+  id: number
+  owner_id: number | null
+  deposit_id: number
+  maturity_date: string
+  status: SavingsNotificationStatus
+  reason: string
+  created_at: string
+  read_at: string | null
+  deactivated_at: string | null
+  deposit: SavingsDeposit
+}
+
+export interface SavingsNotificationPreference {
+  enabled: boolean
+  updated_at: string | null
+}
+
 export interface SavingsDepositExtensionResponse {
   old: SavingsDeposit
   new: SavingsDeposit

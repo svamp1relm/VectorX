@@ -25,6 +25,7 @@ from vectorx.identity.models import Role, User
 from vectorx.identity.service import IdentityService
 from vectorx.research.service import ResearchService
 from vectorx.savings.comparison import SavingsComparisonService
+from vectorx.savings.notifications import SavingsNotificationService
 from vectorx.security.secrets import SecretKeyError, cipher_from_env
 from vectorx.storage.postgres.account_repository import PostgresAccountsRepository
 from vectorx.storage.postgres.automation_repository import PostgresAutomationRepository
@@ -33,6 +34,9 @@ from vectorx.storage.postgres.catalog_repository import PostgresCatalogRepositor
 from vectorx.storage.postgres.identity_repository import PostgresIdentityRepository
 from vectorx.storage.postgres.repository import PostgresExperimentRepository
 from vectorx.storage.postgres.research_repository import PostgresResearchRepository
+from vectorx.storage.postgres.savings_repository import (
+    PostgresSavingsNotificationRepository,
+)
 
 
 @lru_cache
@@ -77,6 +81,16 @@ def get_savings_comparison_service(
 
 def get_accounts_service(engine: Engine = Depends(get_engine)) -> AccountsService:
     return AccountsService(PostgresAccountsRepository(engine))
+
+
+def get_savings_notification_service(
+    engine: Engine = Depends(get_engine),
+) -> SavingsNotificationService:
+    """In-app maturity reminders over recorded pilot deposits."""
+    return SavingsNotificationService(
+        PostgresSavingsNotificationRepository(engine),
+        PostgresAccountsRepository(engine),
+    )
 
 
 def get_balance_service(engine: Engine = Depends(get_engine)) -> BalanceService:

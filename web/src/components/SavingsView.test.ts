@@ -1,7 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePreferences } from '../preferences'
-import type { SavingsComparisonResponse, SavingsDeposit } from '../types'
+import type {
+  SavingsComparisonResponse,
+  SavingsDeposit,
+  SavingsNotification,
+} from '../types'
 
 const compareSavingsPilot = vi.fn()
 const listSavingsDeposits = vi.fn()
@@ -9,6 +13,10 @@ const createSavingsDeposit = vi.fn()
 const correctSavingsDeposit = vi.fn()
 const closeSavingsDeposit = vi.fn()
 const extendSavingsDeposit = vi.fn()
+const getSavingsNotificationPreference = vi.fn()
+const listSavingsNotifications = vi.fn()
+const markSavingsNotificationRead = vi.fn()
+const setSavingsNotificationPreference = vi.fn()
 vi.mock('../api', () => ({
   compareSavingsPilot: (...args: unknown[]) => compareSavingsPilot(...args),
   listSavingsDeposits: (...args: unknown[]) => listSavingsDeposits(...args),
@@ -16,6 +24,13 @@ vi.mock('../api', () => ({
   correctSavingsDeposit: (...args: unknown[]) => correctSavingsDeposit(...args),
   closeSavingsDeposit: (...args: unknown[]) => closeSavingsDeposit(...args),
   extendSavingsDeposit: (...args: unknown[]) => extendSavingsDeposit(...args),
+  getSavingsNotificationPreference: (...args: unknown[]) =>
+    getSavingsNotificationPreference(...args),
+  listSavingsNotifications: (...args: unknown[]) => listSavingsNotifications(...args),
+  markSavingsNotificationRead: (...args: unknown[]) =>
+    markSavingsNotificationRead(...args),
+  setSavingsNotificationPreference: (...args: unknown[]) =>
+    setSavingsNotificationPreference(...args),
 }))
 
 const { default: SavingsView } = await import('./SavingsView.vue')
@@ -120,6 +135,26 @@ const deposits: SavingsDeposit[] = [
   },
 ]
 
+const notificationDeposit: SavingsDeposit = {
+  ...deposits[0],
+  id: 13,
+  maturity_date: '2999-12-31',
+  maturity_state: 'upcoming',
+}
+
+const notification: SavingsNotification = {
+  id: 7,
+  owner_id: null,
+  deposit_id: 13,
+  maturity_date: '2999-12-31',
+  status: 'active',
+  reason: '',
+  created_at: '2999-12-25T08:00:00Z',
+  read_at: null,
+  deactivated_at: null,
+  deposit: notificationDeposit,
+}
+
 async function submit(wrapper: ReturnType<typeof mount>) {
   const dates = wrapper.findAll('form input[type="date"]')
   await dates[0].setValue('2026-01-31')
@@ -135,6 +170,20 @@ describe('SavingsView', () => {
     vi.clearAllMocks()
     preferences.setLocale('ru')
     listSavingsDeposits.mockResolvedValue([])
+    getSavingsNotificationPreference.mockResolvedValue({
+      enabled: false,
+      updated_at: null,
+    })
+    listSavingsNotifications.mockResolvedValue([])
+    setSavingsNotificationPreference.mockResolvedValue({
+      enabled: true,
+      updated_at: '2999-12-25T08:00:00Z',
+    })
+    markSavingsNotificationRead.mockResolvedValue({
+      ...notification,
+      status: 'read',
+      read_at: '2999-12-25T09:00:00Z',
+    })
   })
 
   it('submits canonical decimals and renders grouped backend results', async () => {
@@ -197,6 +246,27 @@ describe('SavingsView', () => {
     expect(wrapper.find('[data-testid="deposit-12"]').text()).toContain(
       'Дата окончания прошла',
     )
+  })
+
+  it('shows a reminder and opens comparison without putting money in the URL', async () => {
+    getSavingsNotificationPreference.mockResolvedValue({
+      enabled: true,
+      updated_at: '2999-12-25T08:00:00Z',
+    })
+    listSavingsNotifications.mockResolvedValue([notification])
+    const wrapper = mount(SavingsView)
+    await flushPromises()
+
+    const reminder = wrapper.find('[data-testid="savings-notification-7"]')
+    expect(reminder.exists()).toBe(true)
+    expect(reminder.text()).toContain('Вклад скоро заканчивается')
+    expect(reminder.text()).toContain('31.12.2999')
+
+    await reminder.find('[data-testid="open-notification-7"]').trigger('click')
+    const amountInput = wrapper.find('[data-testid="savings-form"] input[inputmode="decimal"]')
+    expect((amountInput.element as HTMLInputElement).value).toBe('100000.00')
+    expect(window.location.hash).not.toContain('100000')
+    expect(wrapper.find('[data-testid="savings-notification-7"]').exists()).toBe(true)
   })
 
   it('records a deposit from a comparison result after confirmation', async () => {

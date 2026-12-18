@@ -14,6 +14,10 @@ Stage 5 adds `balance_eval` (S3.2): a daily deviation evaluation of every
 active target-balance config. Registered only when a `BalanceService` is
 provided; idempotent by the signal dedup key, and a signal never creates a
 trade.
+
+The savings pilot adds `savings_notification_eval`: a daily pass that creates
+one in-app maturity reminder per owner, deposit and current maturity date, and
+deactivates stale events. It is registered when the CLI provides the service.
 """
 
 from collections.abc import Callable
@@ -28,11 +32,13 @@ from vectorx.jobs.runner import JobRunner
 if TYPE_CHECKING:
     from vectorx.accounts.connections import ConnectionsService
     from vectorx.balance.service import BalanceService
+    from vectorx.savings.notifications import SavingsNotificationService
 
 AUDIT_RETENTION = "audit_retention"
 SESSION_CLEANUP = "session_cleanup"
 CONNECTION_SYNC = "connection_sync"
 BALANCE_EVAL = "balance_eval"
+SAVINGS_NOTIFICATION_EVAL = "savings_notification_eval"
 
 AUDIT_RETENTION_AGE = timedelta(days=365)
 
@@ -86,11 +92,23 @@ def _balance_eval_handler(balance: "BalanceService") -> Callable[[Job], dict]:
     return handle
 
 
+def _savings_notification_handler(
+    service: "SavingsNotificationService",
+) -> Callable[[Job], dict]:
+    """Daily maturity-reminder evaluation of the savings pilot."""
+
+    def handle(job: Job) -> dict:
+        return service.evaluate_all()
+
+    return handle
+
+
 def build_default_runner(
     repository: JobRepository,
     now: Callable[[], datetime] = utc_now,
     connections: "ConnectionsService | None" = None,
     balance: "BalanceService | None" = None,
+    savings_notifications: "SavingsNotificationService | None" = None,
 ) -> JobRunner:
     handlers = {
         AUDIT_RETENTION: _audit_retention_handler(repository, now),
@@ -105,4 +123,13 @@ def build_default_runner(
     if balance is not None:
         handlers[BALANCE_EVAL] = _balance_eval_handler(balance)
         periodic.append(PeriodicJobSpec(job_type=BALANCE_EVAL, period=timedelta(days=1)))
+    if savings_notifications is not None:
+        handlers[SAVINGS_NOTIFICATION_EVAL] = _savings_notification_handler(
+            savings_notifications
+        )
+        periodic.append(
+            PeriodicJobSpec(
+                job_type=SAVINGS_NOTIFICATION_EVAL, period=timedelta(days=1)
+            )
+        )
     return JobRunner(repository, handlers=handlers, periodic=tuple(periodic), now=now)

@@ -81,6 +81,8 @@ import type {
   SavingsDeposit,
   SavingsDepositExtensionResponse,
   SavingsDepositPayload,
+  SavingsNotification,
+  SavingsNotificationPreference,
   SensitivityRequest,
   SensitivityResult,
   WalkForwardRequest,
@@ -450,6 +452,32 @@ export function extendSavingsDeposit(
     `/savings-pilot/deposits/${id}/extension`,
     { ...payload, request_key: payload.request_key ?? newRequestKey(), confirm: true },
   )
+}
+
+export function getSavingsNotificationPreference(): Promise<SavingsNotificationPreference> {
+  return getJson<SavingsNotificationPreference>(
+    '/savings-pilot/notifications/preferences',
+  )
+}
+
+export function setSavingsNotificationPreference(
+  enabled: boolean,
+): Promise<SavingsNotificationPreference> {
+  return putJson<SavingsNotificationPreference>(
+    '/savings-pilot/notifications/preferences',
+    { enabled },
+  )
+}
+
+export function listSavingsNotifications(
+  includeHistory = false,
+): Promise<SavingsNotification[]> {
+  const query = includeHistory ? '?include_history=true' : ''
+  return getJson<SavingsNotification[]>(`/savings-pilot/notifications${query}`)
+}
+
+export function markSavingsNotificationRead(id: number): Promise<SavingsNotification> {
+  return postJson<SavingsNotification>(`/savings-pilot/notifications/${id}/read`, {})
 }
 
 function newRequestKey(): string {
