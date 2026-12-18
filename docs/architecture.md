@@ -84,7 +84,8 @@ YAML / HTTP spec
 - `api/` — сборка приложения, Pydantic HTTP-схемы, routers, serialization, data sandbox
   и внешний route-allowlist закрытого пилота.
 - `web/src/` — Vue-компоненты, typed fetch client с in-memory bearer-сессией,
-  preferences и async analysis composable.
+  preferences (в закрытом пилоте русский язык по умолчанию, выбор языка/темы
+  сохраняется только как локальные настройки) и async analysis composable.
 
 ## HTTP-структура
 
@@ -163,4 +164,5 @@ owner-scoped идемпотентный ключ) и `capital_deposit_record_ver
 - frontend component: Vitest + Vue Test Utils;
 - browser E2E: Playwright против изолированных PostgreSQL/API/Web на отдельных
   портах; `scripts/e2e.sh` прогоняет анонимный local-demo профиль и отдельный
-  закрытый auth-профиль с двумя участниками.
+  закрытый auth-профиль с двумя участниками; финальный savings-acceptance
+  сценарий повторяет полный путь первого участника и проверяет изоляцию второго.

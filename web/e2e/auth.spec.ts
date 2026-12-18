@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import path from 'node:path'
 
 const apiBase = process.env.E2E_API_BASE ?? 'http://127.0.0.1:8001'
@@ -14,6 +14,10 @@ async function apiLogin(request: APIRequestContext) {
   const response = await request.post(`${apiBase}/auth/login`, { data: participant })
   expect(response.ok()).toBeTruthy()
   return (await response.json()) as { token: string }
+}
+
+async function useEnglishInterface(page: Page) {
+  await page.getByRole('button', { name: 'EN', exact: true }).click()
 }
 
 test('the closed pilot hides public recovery, research, and catalog writes', async ({
@@ -42,6 +46,7 @@ test('the closed pilot hides public recovery, research, and catalog writes', asy
 
 test('login preserves the savings section across a full page reload', async ({ page }) => {
   await page.goto('/#savings')
+  await useEnglishInterface(page)
   await expect(page.getByTestId('auth-panel')).toBeVisible()
   await expect(page.getByTestId('savings-form')).not.toBeVisible()
 
@@ -62,6 +67,7 @@ test('login preserves the savings section across a full page reload', async ({ p
 
 test('a session revoked by the operator returns the participant to login', async ({ page }) => {
   await page.goto('/#savings')
+  await useEnglishInterface(page)
   await page.getByLabel('Email').fill(participant.email)
   await page.getByLabel('Password').fill(participant.password)
   await page.getByRole('button', { name: 'Sign in' }).click()

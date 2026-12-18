@@ -33,7 +33,7 @@ trap cleanup EXIT
 cd web
 npm run test:e2e
 
-# The same isolated database is then restarted in the closed-pilot profile.
+# The closed-pilot profile then starts from a fresh isolated database.
 # Existing research E2E remains covered by the anonymous local-demo phase above.
 cd ..
 ./scripts/demo-down.sh
@@ -45,6 +45,7 @@ docker compose down -v >/dev/null 2>&1
 export VECTORX_AUTH_REQUIRED=true
 export VECTORX_PILOT_PROFILE=true
 export VITE_AUTH_REQUIRED=true
+export VITE_DEFAULT_LOCALE=ru
 export E2E_AUTH_REQUIRED=true
 export VECTORX_OPERATOR_EMAIL="operator@example.com"
 export VECTORX_OPERATOR_PASSWORD="operator-password-123"
@@ -59,4 +60,32 @@ printf 'participant-two-password-123\n' | uv run vectorx identity grant-access \
   --email participant-two@example.com --password-stdin
 
 cd web
-npm run test:e2e -- e2e/auth.spec.ts e2e/savings.spec.ts
+npm run test:e2e -- e2e/auth.spec.ts
+cd ..
+
+# Each suite intentionally reloads pages and logs in again. Restarting only the
+# isolated stack resets the in-process auth rate limiter while preserving its
+# PostgreSQL volume, users, catalog and participant data.
+./scripts/demo-down.sh
+./scripts/demo-up.sh
+cd web
+npm run test:e2e -- e2e/savings-acceptance.spec.ts
+
+# The acceptance suite consumes the daily reminder job. Use a fresh database for
+# the original savings E2E so its scheduler assertions remain independent.
+cd ..
+./scripts/demo-down.sh
+docker compose down -v >/dev/null 2>&1
+./scripts/demo-up.sh
+uv run vectorx savings-pilot seed-demo
+
+printf 'operator-password-123\n' | uv run vectorx identity bootstrap-admin \
+  --email operator@example.com --password-stdin
+printf 'participant-one-password-123\n' | uv run vectorx identity grant-access \
+  --email participant-one@example.com --password-stdin
+printf 'participant-two-password-123\n' | uv run vectorx identity grant-access \
+  --email participant-two@example.com --password-stdin
+
+cd web
+npm run test:e2e -- e2e/savings.spec.ts
+cd "$ROOT_DIR"

@@ -41,7 +41,7 @@ export VECTORX_PILOT_PROFILE=true
 
 ```bash
 cd web
-VITE_API_BASE=/api VITE_AUTH_REQUIRED=true npm run build
+VITE_API_BASE=/api VITE_AUTH_REQUIRED=true VITE_DEFAULT_LOCALE=ru npm run build
 ```
 
 Пример обратного прокси:

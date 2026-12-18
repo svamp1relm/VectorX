@@ -5,6 +5,8 @@ export type Theme = 'light' | 'dark'
 
 const localeKey = 'vectorx.locale'
 const themeKey = 'vectorx.theme'
+const defaultLocale: Locale =
+  import.meta.env.VITE_DEFAULT_LOCALE === 'ru' ? 'ru' : 'en'
 
 const messages: Record<Locale, Record<string, string>> = {
   en: {
@@ -1658,9 +1660,10 @@ const messages: Record<Locale, Record<string, string>> = {
 function readStoredLocale(): Locale {
   try {
     const stored = window.localStorage.getItem(localeKey)
-    return stored === 'ru' ? 'ru' : 'en'
+    if (stored === 'ru' || stored === 'en') return stored
+    return defaultLocale
   } catch {
-    return 'en'
+    return defaultLocale
   }
 }
 

@@ -47,8 +47,9 @@ demo), в `staging`/`production` требуется `Authorization: Bearer <toke
 Восстановление доступа участника проходит через оператора с проверкой личности
 вне приложения; HTTP reset-токены не выдаются на внешнем входе.
 
-Веб-клиент пилота собирается с `VITE_AUTH_REQUIRED=true` и `VITE_API_BASE=/api`
-за обратным прокси, чтобы web и API работали на одном HTTPS-origin. Bearer-токен
+Веб-клиент пилота собирается с `VITE_AUTH_REQUIRED=true`,
+`VITE_DEFAULT_LOCALE=ru` и `VITE_API_BASE=/api` за обратным прокси, чтобы web и
+API работали на одном HTTPS-origin. Bearer-токен
 хранится только в памяти страницы; после перезагрузки требуется повторный вход,
 а hash-раздел сохраняется и восстанавливается. Local development/test без
 `VITE_AUTH_REQUIRED` продолжает работать без входа.

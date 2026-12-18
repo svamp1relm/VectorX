@@ -4,6 +4,7 @@ import { usePreferences } from '../preferences'
 import type {
   SavingsComparisonResponse,
   SavingsDeposit,
+  SavingsComparisonRow,
   SavingsNotification,
 } from '../types'
 
@@ -69,7 +70,11 @@ const response: SavingsComparisonResponse = {
             fees: '0',
             tax_amount: null,
           },
-          early_redemption_terms: { interest: 'lost', confirmed: true },
+          early_redemption_terms: {
+            interest: 'lost',
+            principal: 'returned',
+            confirmed: true,
+          },
           explanation: {
             conditions: {
               amount: '100000',
@@ -111,6 +116,45 @@ const response: SavingsComparisonResponse = {
   ],
   unavailable: [],
   notes: ['Налог не рассчитывается: основная цифра — сумма до налога.'],
+}
+
+const unavailableRow: SavingsComparisonRow = {
+  ...response.groups[0].rows[0],
+  offer_key: 'deposit:stale',
+  status: 'unavailable',
+  comparable: false,
+  reasons: ['STALE', 'FIELD_REQUIRED'],
+  maturity_date: null,
+  funds_available_date: null,
+  values: {
+    ending_amount_before_tax: null,
+    income_before_tax: null,
+    fees: null,
+    tax_amount: null,
+  },
+}
+
+const unknownCalculationResponse: SavingsComparisonResponse = {
+  ...response,
+  groups: [
+    {
+      ...response.groups[0],
+      rows: [
+        {
+          ...response.groups[0].rows[0],
+          offer_key: 'deposit:unknown-calculation',
+          reasons: ['TAX_NOT_CALCULATED', 'FIELD_REQUIRED'],
+          values: {
+            ending_amount_before_tax: null,
+            income_before_tax: null,
+            fees: null,
+            tax_amount: null,
+          },
+        },
+      ],
+    },
+  ],
+  unavailable: [unavailableRow],
 }
 
 const deposits: SavingsDeposit[] = [
@@ -213,6 +257,9 @@ describe('SavingsView', () => {
     expect(group.text()).toContain('000,00')
     expect(group.text()).toContain('Налог не рассчитан')
     expect(group.text()).toContain('SRC-003')
+    expect(group.text()).toContain(
+      'Проценты теряются, основная сумма возвращается (условие подтверждено)',
+    )
     expect(group.find('[data-testid="savings-row-deposit:1"]').exists()).toBe(true)
   })
 
@@ -232,6 +279,51 @@ describe('SavingsView', () => {
 
     expect(wrapper.find('[role="alert"]').text()).toContain('INVALID_AMOUNT')
     expect(wrapper.find('[data-testid="savings-group-2027-01-31"]').exists()).toBe(false)
+  })
+
+  it('shows loading states while backend requests are pending', () => {
+    listSavingsDeposits.mockReturnValue(new Promise(() => {}))
+    getSavingsNotificationPreference.mockReturnValue(new Promise(() => {}))
+    const wrapper = mount(SavingsView)
+
+    expect(wrapper.text()).toContain('Загрузка вкладов…')
+    expect(wrapper.text()).toContain('Загрузка напоминаний…')
+  })
+
+  it('shows a calculation loading state and then an empty result', async () => {
+    let resolveComparison!: (value: SavingsComparisonResponse) => void
+    compareSavingsPilot.mockReturnValueOnce(
+      new Promise<SavingsComparisonResponse>((resolve) => {
+        resolveComparison = resolve
+      }),
+    )
+    const wrapper = mount(SavingsView)
+    await submit(wrapper)
+
+    const submitButton = wrapper
+      .find('[data-testid="savings-form"]')
+      .find('button[type="submit"]')
+    expect(submitButton.text()).toContain('Расчёт…')
+
+    resolveComparison({ ...response, groups: [], unavailable: [], notes: [] })
+    await flushPromises()
+
+    expect(submitButton.text()).toContain('Сравнить вклады')
+    expect(wrapper.text()).toContain('Для этого запроса нет сопоставимых предложений.')
+  })
+
+  it('explains unavailable, stale, and unknown calculation values', async () => {
+    compareSavingsPilot.mockResolvedValue(unknownCalculationResponse)
+    const wrapper = mount(SavingsView)
+    await submit(wrapper)
+
+    const row = wrapper.find('[data-testid="savings-row-deposit:unknown-calculation"]')
+    expect(row.text()).toContain('—')
+    expect(row.text()).toContain('Недостаточно данных')
+
+    const unavailable = wrapper.find('.savings-unavailable')
+    expect(unavailable.text()).toContain('Данные просрочены')
+    expect(unavailable.text()).toContain('Недостаточно данных')
   })
 
   it('loads recorded deposits and shows overdue maturity separately', async () => {

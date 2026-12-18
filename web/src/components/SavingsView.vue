@@ -182,6 +182,24 @@ function reasonText(reason: string): string {
   return (locale.value === 'ru' ? ru : en)[reason] ?? reason
 }
 
+function earlyRedemptionText(terms: Record<string, unknown> | null): string {
+  if (terms === null) return '—'
+  if (terms.interest !== 'lost' || terms.principal !== 'returned') {
+    return JSON.stringify(terms)
+  }
+  const base =
+    locale.value === 'ru'
+      ? 'Проценты теряются, основная сумма возвращается'
+      : 'Interest is lost, principal is returned'
+  if (terms.confirmed === true) {
+    return `${base} (${locale.value === 'ru' ? 'условие подтверждено' : 'confirmed'})`
+  }
+  if (terms.confirmed === false) {
+    return `${base} (${locale.value === 'ru' ? 'условие не подтверждено' : 'not confirmed'})`
+  }
+  return base
+}
+
 function today(): string {
   return new Date().toISOString().slice(0, 10)
 }
@@ -838,7 +856,9 @@ async function submit() {
                             {{ reasonText(reason) }}
                           </p>
                           <h3>{{ t('savings.earlyRedemption') }}</h3>
-                          <code>{{ row.early_redemption_terms ?? '—' }}</code>
+                        <p class="reason-text">
+                          {{ earlyRedemptionText(row.early_redemption_terms) }}
+                        </p>
                         </div>
                         <div>
                           <h3>{{ row.explanation.method_id }}</h3>

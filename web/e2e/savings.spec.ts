@@ -55,6 +55,7 @@ async function loginInUi(
   participant: { email: string; password: string },
 ) {
   if (!authRequired) return
+  await page.getByRole('button', { name: 'EN', exact: true }).click()
   await expect(page.getByTestId('auth-panel')).toBeVisible()
   await page.getByLabel('Email').fill(participant.email)
   await page.getByLabel('Password').fill(participant.password)

@@ -40,6 +40,8 @@ Platform v1"**. Что уже реализовано:
 - [Руководство по данным](data-guide.md) — CSV, time ranges и data sandbox.
 - [Runbook закрытого пилота сбережений](savings-pilot/02-closed-pilot-runbook.md) —
   HTTPS-origin, доступы, резервные копии и откат.
+- [Отчёт сквозной приёмки пилота сбережений](savings-pilot/03-acceptance-report.md) —
+  проверенный сценарий, результаты и открытые вопросы до допуска участников.
 - [Accessibility checklist](accessibility-checklist.md) — keyboard/charts/responsive checks.
 
 Актуальная последовательность развития продукта:

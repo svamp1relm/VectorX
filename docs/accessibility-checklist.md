@@ -11,6 +11,8 @@ Component и Playwright тесты покрывают базовые механ�
 - [x] OOS/Robustness открываются из контекста выбранного experiment без повторного ввода ID (Playwright).
 - [x] Полный пользовательский workflow пройден только клавиатурой в браузере: Research, Compare variants,
   Guide, experiment detail, Robustness, OOS и возврат к результату (Chromium, 2026-11-22).
+- [x] Savings pilot: клавиатурный переход в поле даты открытия и видимый focus outline
+  проверены в закрытом E2E (2026-12-18); поля и действия остаются native controls.
 
 ## Names и announcements
 
@@ -32,12 +34,16 @@ Component и Playwright тесты покрывают базовые механ�
 - [x] Проверены 320px, 720px и 1280px в EN и RU на длинных названиях, формах и result tables; screenshots
   визуально просмотрены (2026-11-22).
 - [x] Нет page-level horizontal overflow; переполненные sections имеют `overflow-x: auto/scroll`.
+- [x] Savings pilot: основной сценарий на 375px не создаёт page-level horizontal overflow,
+  таблица сравнения скроллится внутри своего контейнера (2026-12-18).
 
 ## Async correctness
 
 - [x] Required request failures видимы и не заменяются нулевыми метриками (component + Playwright).
 - [x] Comparison/OOS/Robustness защищены от stale/repeated запусков.
 - [x] Null/empty значения отображаются как `—` или явное empty state.
+- [x] Savings pilot: loading, пустая выдача, API error, unavailable/stale и неизвестные расчётные
+  значения покрыты component/E2E проверками и не маскируются под нулевой результат.
 
 ## Как выполнять ручную проверку
 

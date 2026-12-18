@@ -26,6 +26,9 @@ export VECTORX_API_PORT VECTORX_WEB_PORT VITE_API_BASE
 if [[ -n "${VITE_AUTH_REQUIRED:-}" ]]; then
   export VITE_AUTH_REQUIRED
 fi
+if [[ -n "${VITE_DEFAULT_LOCALE:-}" ]]; then
+  export VITE_DEFAULT_LOCALE
+fi
 
 demo_process_running() {
   local pid="$1" expected="$2" command_line state
@@ -51,6 +54,7 @@ rm -f "$RUN_DIR/api.pid" "$RUN_DIR/web.pid"
   printf 'export VECTORX_WEB_PORT=%q\n' "$VECTORX_WEB_PORT"
   printf 'export VITE_API_BASE=%q\n' "$VITE_API_BASE"
   printf 'export VITE_AUTH_REQUIRED=%q\n' "${VITE_AUTH_REQUIRED:-false}"
+  printf 'export VITE_DEFAULT_LOCALE=%q\n' "${VITE_DEFAULT_LOCALE:-en}"
 } >"$RUN_DIR/demo.env"
 
 echo "==> Postgres (docker compose)"
