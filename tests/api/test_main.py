@@ -164,6 +164,21 @@ def test_cors_allows_the_vite_dev_server_origin(client):
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
 
 
+def test_cors_allows_the_bearer_header_for_the_auth_dev_profile(client):
+    response = client.options(
+        "/savings-pilot/notifications/preferences",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+
 def _write_csv(tmp_path, closes):
     from datetime import UTC, datetime, timedelta
 

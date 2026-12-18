@@ -14,6 +14,10 @@ export VECTORX_WEB_PORT=5183
 export VITE_API_BASE="http://127.0.0.1:${VECTORX_API_PORT}"
 export E2E_API_BASE="$VITE_API_BASE"
 export E2E_WEB_URL="http://127.0.0.1:${VECTORX_WEB_PORT}"
+export E2E_AUTH_REQUIRED=false
+export VITE_AUTH_REQUIRED=false
+export VECTORX_AUTH_REQUIRED=false
+export VECTORX_PILOT_PROFILE=false
 
 cleanup() {
   "$ROOT_DIR/scripts/demo-down.sh" >/dev/null 2>&1 || true
@@ -28,3 +32,31 @@ trap cleanup EXIT
 ./scripts/seed_demo.sh
 cd web
 npm run test:e2e
+
+# The same isolated database is then restarted in the closed-pilot profile.
+# Existing research E2E remains covered by the anonymous local-demo phase above.
+cd ..
+./scripts/demo-down.sh
+# The closed-profile phase needs a fresh jobs table: the anonymous phase has
+# already run the daily reminder evaluator. The second database is seeded only
+# with the synthetic savings catalog, not research demo data.
+docker compose down -v >/dev/null 2>&1
+
+export VECTORX_AUTH_REQUIRED=true
+export VECTORX_PILOT_PROFILE=true
+export VITE_AUTH_REQUIRED=true
+export E2E_AUTH_REQUIRED=true
+export VECTORX_OPERATOR_EMAIL="operator@example.com"
+export VECTORX_OPERATOR_PASSWORD="operator-password-123"
+./scripts/demo-up.sh
+uv run vectorx savings-pilot seed-demo
+
+printf 'operator-password-123\n' | uv run vectorx identity bootstrap-admin \
+  --email operator@example.com --password-stdin
+printf 'participant-one-password-123\n' | uv run vectorx identity grant-access \
+  --email participant-one@example.com --password-stdin
+printf 'participant-two-password-123\n' | uv run vectorx identity grant-access \
+  --email participant-two@example.com --password-stdin
+
+cd web
+npm run test:e2e -- e2e/auth.spec.ts e2e/savings.spec.ts

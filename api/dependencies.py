@@ -177,3 +177,16 @@ def get_catalog_operator(user: User = Depends(get_current_user)) -> User:
     if user.role != Role.ADMIN:
         raise HTTPException(status_code=403, detail="catalog operator role required")
     return user
+
+
+def get_savings_participant(auth: AuthContext = Depends(get_auth_context)) -> AuthContext:
+    """Require the participant role on the savings-pilot HTTP surface.
+
+    Admin support and catalog operations use the separate operator surface. This
+    prevents an admin bearer session on the external pilot origin from acquiring
+    unscoped participant reads.
+    """
+
+    if auth.user is not None and auth.user.role == Role.ADMIN:
+        raise HTTPException(status_code=403, detail="savings participant role required")
+    return auth

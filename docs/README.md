@@ -38,6 +38,8 @@ Platform v1"**. Что уже реализовано:
 - [Исследовательская модель](research-model.md) — execution, R, gross/net, OOS и bootstrap.
 - [HTTP API](api.md) — HTTP-контракты и ошибки.
 - [Руководство по данным](data-guide.md) — CSV, time ranges и data sandbox.
+- [Runbook закрытого пилота сбережений](savings-pilot/02-closed-pilot-runbook.md) —
+  HTTPS-origin, доступы, резервные копии и откат.
 - [Accessibility checklist](accessibility-checklist.md) — keyboard/charts/responsive checks.
 
 Актуальная последовательность развития продукта:

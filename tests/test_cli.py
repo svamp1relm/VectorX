@@ -3,10 +3,14 @@ there is no in-memory/dry-run mode.
 """
 
 import sys
+from io import StringIO
 
 import pytest
 
 from vectorx.cli import main
+from vectorx.identity.errors import SessionInvalidError
+from vectorx.identity.service import IdentityService
+from vectorx.storage.postgres.identity_repository import PostgresIdentityRepository
 from vectorx.storage.postgres.repository import PostgresExperimentRepository
 
 VALID_YAML = """
@@ -139,3 +143,54 @@ def test_savings_pilot_seed_demo_is_idempotent(
     second = capsys.readouterr().out
     assert "snapshot_id: 1" in second
     assert "published_terms: 3" in second
+
+
+def test_identity_operator_cli_bootstraps_grants_and_revokes_access(
+    clean_postgres_engine, monkeypatch, capsys
+):
+    monkeypatch.setenv("VECTORX_DATABASE_URL", str(clean_postgres_engine.url))
+
+    monkeypatch.setattr(sys, "stdin", StringIO("operator-password-123\n"))
+    assert (
+        main(
+            [
+                "identity",
+                "bootstrap-admin",
+                "--email",
+                "operator@example.com",
+                "--password-stdin",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    monkeypatch.setenv("VECTORX_OPERATOR_EMAIL", "operator@example.com")
+    monkeypatch.setenv("VECTORX_OPERATOR_PASSWORD", "operator-password-123")
+    monkeypatch.setattr(sys, "stdin", StringIO("password456\n"))
+    assert (
+        main(
+            [
+                "identity",
+                "grant-access",
+                "--email",
+                "participant@example.com",
+                "--password-stdin",
+            ]
+        )
+        == 0
+    )
+    granted = capsys.readouterr().out
+    assert "email: participant@example.com" in granted
+    assert "role: user" in granted
+
+    service = IdentityService(PostgresIdentityRepository(clean_postgres_engine))
+    _, token = service.login("participant@example.com", "password456")
+
+    assert (
+        main(["identity", "revoke-sessions", "--email", "participant@example.com"]) == 0
+    )
+    revoked = capsys.readouterr().out
+    assert "active_sessions_revoked: 1" in revoked
+    with pytest.raises(SessionInvalidError):
+        service.authenticate(token)

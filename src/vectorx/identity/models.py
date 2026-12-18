@@ -42,6 +42,17 @@ class Session:
 
 
 @dataclass(frozen=True, slots=True)
+class SessionInfo:
+    """Operator-visible session metadata; deliberately has no token digest."""
+
+    id: int
+    user_id: int
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class PasswordReset:
     id: int
     user_id: int

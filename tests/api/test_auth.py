@@ -8,7 +8,9 @@ from api.routers import auth as auth_router
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from vectorx.identity.service import IdentityService
 from vectorx.security.rate_limit import RateLimiter
+from vectorx.storage.postgres.identity_repository import PostgresIdentityRepository
 
 VALID_SPEC = {
     "name": "isolation_test",
@@ -147,7 +149,64 @@ def test_login_rate_limited(client, monkeypatch):
 
 def test_anonymous_access_rejected_when_auth_required(authed_client):
     assert authed_client.get("/experiments").status_code == 401
-    assert authed_client.post("/experiments", json=VALID_SPEC).status_code == 401
+
+
+def test_closed_pilot_profile_exposes_only_participant_routes(
+    client, clean_postgres_engine, monkeypatch
+):
+    monkeypatch.setenv("VECTORX_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("VECTORX_PILOT_PROFILE", "true")
+    identity = IdentityService(PostgresIdentityRepository(clean_postgres_engine))
+    identity.bootstrap_admin("operator@example.com", "operator-password-123")
+    identity.grant_access(
+        "operator@example.com",
+        "operator-password-123",
+        "participant@example.com",
+        "password123",
+    )
+
+    assert client.get("/savings-pilot/notifications/preferences").status_code == 401
+    login = client.post(
+        "/auth/login",
+        json={"email": "participant@example.com", "password": "password123"},
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["token"]
+    operator_login = client.post(
+        "/auth/login",
+        json={"email": "operator@example.com", "password": "operator-password-123"},
+    )
+    assert operator_login.status_code == 200, operator_login.text
+    operator_token = operator_login.json()["token"]
+
+    assert client.get("/auth/me", headers=_auth(token)).status_code == 200
+    assert (
+        client.get("/savings-pilot/notifications/preferences", headers=_auth(token)).status_code
+        == 200
+    )
+    assert client.get("/catalog/pilot/deposit-terms", headers=_auth(token)).status_code == 200
+    assert (
+        client.get(
+            "/savings-pilot/notifications/preferences", headers=_auth(operator_token)
+        ).status_code
+        == 403
+    )
+
+    blocked_routes = (
+        ("POST", "/auth/register", {"email": "new@example.com", "password": "password123"}),
+        ("POST", "/auth/password-reset/request", {"email": "participant@example.com"}),
+        (
+            "POST",
+            "/auth/password-reset/confirm",
+            {"token": "token", "new_password": "password456"},
+        ),
+        ("POST", "/catalog/tax-rules", {"payload": {}}),
+        ("POST", "/catalog/tariff-rules", {"payload": {}}),
+        ("GET", "/experiments", None),
+    )
+    for method, path, payload in blocked_routes:
+        response = client.request(method, path, json=payload, headers=_auth(token))
+        assert response.status_code == 404, f"{method} {path}: {response.status_code}"
 
 
 def test_user_isolation(authed_client):

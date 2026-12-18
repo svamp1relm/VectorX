@@ -14,6 +14,7 @@ from enum import Enum
 
 ENV_VAR = "VECTORX_ENV"
 AUTH_REQUIRED_VAR = "VECTORX_AUTH_REQUIRED"
+PILOT_PROFILE_VAR = "VECTORX_PILOT_PROFILE"
 
 
 class Environment(str, Enum):
@@ -37,3 +38,17 @@ def auth_required() -> bool:
     if override is not None:
         return override.strip().lower() in ("1", "true", "yes", "on")
     return current_environment() in (Environment.STAGING, Environment.PRODUCTION)
+
+
+def pilot_profile() -> bool:
+    """Whether this process exposes only the closed savings-pilot routes.
+
+    The flag is explicit for controlled rollouts. Without an override,
+    production is the closed pilot boundary: the full research surface stays
+    available in local development and controlled staging deployments.
+    """
+
+    override = os.environ.get(PILOT_PROFILE_VAR)
+    if override is not None:
+        return override.strip().lower() in ("1", "true", "yes", "on")
+    return current_environment() is Environment.PRODUCTION

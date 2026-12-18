@@ -7,8 +7,10 @@ import pytest
 from vectorx.identity.errors import (
     EmailAlreadyRegisteredError,
     InvalidCredentialsError,
+    OperatorRoleError,
     ResetTokenInvalidError,
     SessionInvalidError,
+    UserNotFoundError,
 )
 from vectorx.identity.models import AuditEvent, PasswordReset, Role, Session, User
 from vectorx.identity.service import IdentityService
@@ -26,11 +28,13 @@ class InMemoryIdentityRepository:
         self._next_reset_id = 1
         self._next_audit_id = 1
 
-    def create_user(self, email: str, password_hash: str) -> User:
+    def create_user(
+        self, email: str, password_hash: str, role: Role = Role.USER
+    ) -> User:
         user = User(
             id=self._next_user_id,
             email=email,
-            role=Role.USER,
+            role=role,
             password_hash=password_hash,
             is_active=True,
             created_at=self._now(),
@@ -96,6 +100,25 @@ class InMemoryIdentityRepository:
                     expires_at=session.expires_at,
                     revoked_at=self._now(),
                 )
+
+    def list_sessions(self, user_id: int) -> tuple[Session, ...]:
+        return tuple(
+            session for session in self._sessions.values() if session.user_id == user_id
+        )
+
+    def set_user_active(self, user_id: int, is_active: bool) -> None:
+        user = self._users[user_id]
+        self._users[user_id] = User(
+            id=user.id,
+            email=user.email,
+            role=user.role,
+            password_hash=user.password_hash,
+            is_active=is_active,
+            created_at=user.created_at,
+        )
+
+    def count_admins(self) -> int:
+        return sum(1 for user in self._users.values() if user.role == Role.ADMIN)
 
     def create_password_reset(
         self, user_id: int, token_hash: str, ttl_minutes: int
@@ -267,3 +290,82 @@ def test_audit_log_covers_success_and_failure(service, repo):
     assert ("auth.register", True) in actions
     assert ("auth.login", False) in actions
     assert ("auth.login", True) in actions
+
+
+def test_operator_bootstrap_and_grant_access(service, repo):
+    admin = service.bootstrap_admin("operator@example.com", "password123")
+    participant = service.grant_access(
+        "operator@example.com",
+        "password123",
+        "participant@example.com",
+        "password456",
+    )
+
+    assert admin.role is Role.ADMIN
+    assert participant.role is Role.USER
+    assert repo.get_user_by_email("participant@example.com") is not None
+    assert any(e.action == "auth.operator.create_user" and e.success for e in repo.audit)
+
+
+def test_operator_actions_require_admin_role(service):
+    service.register("user@example.com", "password123")
+
+    with pytest.raises(OperatorRoleError):
+        service.grant_access(
+            "user@example.com",
+            "password123",
+            "participant@example.com",
+            "password456",
+        )
+
+
+def test_operator_reset_password_revokes_sessions(service):
+    service.register("participant@example.com", "password123")
+    _, old_token = service.login("participant@example.com", "password123")
+    service.bootstrap_admin("operator@example.com", "operator-password-123")
+
+    service.operator_reset_password(
+        "operator@example.com",
+        "operator-password-123",
+        "participant@example.com",
+        "newpassword456",
+    )
+
+    with pytest.raises(SessionInvalidError):
+        service.authenticate(old_token)
+    service.login("participant@example.com", "newpassword456")
+
+
+def test_operator_can_revoke_sessions_and_deactivate_user(service):
+    service.bootstrap_admin("operator@example.com", "operator-password-123")
+    service.grant_access(
+        "operator@example.com",
+        "operator-password-123",
+        "participant@example.com",
+        "password456",
+    )
+    _, token = service.login("participant@example.com", "password456")
+    sessions = service.operator_list_sessions(
+        "operator@example.com", "operator-password-123", "participant@example.com"
+    )
+    assert len(sessions) == 1
+    assert all(not hasattr(info, "token_hash") for info in sessions)
+
+    revoked = service.operator_revoke_sessions(
+        "operator@example.com", "operator-password-123", "participant@example.com"
+    )
+    deactivated = service.operator_set_active(
+        "operator@example.com",
+        "operator-password-123",
+        "participant@example.com",
+        False,
+    )
+
+    assert revoked == 1
+    assert not deactivated.is_active
+    with pytest.raises(SessionInvalidError):
+        service.authenticate(token)
+    with pytest.raises(UserNotFoundError):
+        service.operator_set_active(
+            "operator@example.com", "operator-password-123", "ghost@example.com", True
+        )

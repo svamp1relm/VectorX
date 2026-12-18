@@ -8,6 +8,8 @@
 - Pydantic validation и type mismatch — 422.
 - Отсутствующий experiment/batch/run — 404.
 - CSV path вне `VECTORX_DATA_ROOT` — 403.
+- CORS разрешает только настроенные origin, методы `GET`/`POST`/`PUT` и заголовки
+  `Content-Type`/`Authorization` (для изолированного auth-E2E с отдельными портами).
 - Тяжёлые операции синхронные; derived OOS/comparison/robustness результаты не сохраняются в БД.
 
 ## Аутентификация (этап 1)
@@ -26,6 +28,30 @@ demo), в `staging`/`production` требуется `Authorization: Bearer <toke
   присутствует только вне `production` (до появления mailer). Лимит 5/мин.
 - `POST /auth/password-reset/confirm` — `{token, new_password}` → 200; недействительный
   или использованный токен — 400. Смена пароля отзывает все сессии.
+
+### Закрытый профиль пилота сбережений
+
+Внешний закрытый стенд включается `VECTORX_ENV=production` (или явным
+`VECTORX_PILOT_PROFILE=true`). В этом профиле API отдаёт только participant-facing
+маршруты: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`,
+`GET /catalog/pilot/deposit-terms` и всё под `/savings-pilot`. Остальные маршруты
+возвращают 404, включая `/auth/register`, `/auth/password-reset/*`,
+исследовательские маршруты и старые записи `/catalog/tax-rules` /
+`/catalog/tariff-rules`.
+
+Управление доступом выполняется отдельной операторской CLI-поверхностью
+`vectorx identity` (bootstrap первого admin, выдача/сброс пароля, список и отзыв
+сессий, активация/деактивация). Операторские операции требуют роли `admin`.
+Маршруты `/savings-pilot/*` требуют роль участника (`user`): сессия `admin` на
+внешнем входе получает 403 и не получает unscoped-чтение чужих вкладов.
+Восстановление доступа участника проходит через оператора с проверкой личности
+вне приложения; HTTP reset-токены не выдаются на внешнем входе.
+
+Веб-клиент пилота собирается с `VITE_AUTH_REQUIRED=true` и `VITE_API_BASE=/api`
+за обратным прокси, чтобы web и API работали на одном HTTPS-origin. Bearer-токен
+хранится только в памяти страницы; после перезагрузки требуется повторный вход,
+а hash-раздел сохраняется и восстанавливается. Local development/test без
+`VITE_AUTH_REQUIRED` продолжает работать без входа.
 
 В auth-режиме чтения и записи экспериментов/батчей ограничены владельцем: чужой объект
 неотличим от несуществующего (404), списки содержат только свои объекты. Роль `admin`

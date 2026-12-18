@@ -23,6 +23,9 @@ mkdir -p "$RUN_DIR"
 : "${VITE_API_BASE:=http://127.0.0.1:${VECTORX_API_PORT}}"
 export VECTORX_POSTGRES_PORT VECTORX_DATABASE_URL VECTORX_CORS_ORIGINS
 export VECTORX_API_PORT VECTORX_WEB_PORT VITE_API_BASE
+if [[ -n "${VITE_AUTH_REQUIRED:-}" ]]; then
+  export VITE_AUTH_REQUIRED
+fi
 
 demo_process_running() {
   local pid="$1" expected="$2" command_line state
@@ -47,6 +50,7 @@ rm -f "$RUN_DIR/api.pid" "$RUN_DIR/web.pid"
   printf 'export VECTORX_API_PORT=%q\n' "$VECTORX_API_PORT"
   printf 'export VECTORX_WEB_PORT=%q\n' "$VECTORX_WEB_PORT"
   printf 'export VITE_API_BASE=%q\n' "$VITE_API_BASE"
+  printf 'export VITE_AUTH_REQUIRED=%q\n' "${VITE_AUTH_REQUIRED:-false}"
 } >"$RUN_DIR/demo.env"
 
 echo "==> Postgres (docker compose)"
@@ -100,8 +104,9 @@ for _ in $(seq 1 20); do
   # Проверяем, что порт держит ИМЕННО наш pid, а не чужой/ранее запущенный процесс на том же
   # порту (curl бы достучался и до него — ложный "успех"; kill -0 тоже ненадёжен: сразу после
   # падения на bind-конфликте процесс недолго висит зомби и всё ещё отвечает на kill -0).
+  api_status="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${VECTORX_API_PORT}/experiments" 2>/dev/null || true)"
   if ss -ltnp 2>/dev/null | grep -q ":${VECTORX_API_PORT} .*pid=${api_pid}," \
-     && curl -sf "http://127.0.0.1:${VECTORX_API_PORT}/experiments" >/dev/null 2>&1; then
+     && [[ "$api_status" =~ ^(200|401|404)$ ]]; then
     api_up=1
     break
   fi

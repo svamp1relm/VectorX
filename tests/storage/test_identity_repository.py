@@ -54,3 +54,34 @@ def test_update_password_revokes_all_sessions(clean_postgres_engine):
         service.authenticate(token_one)
     with pytest.raises(SessionInvalidError):
         service.authenticate(token_two)
+
+
+def test_operator_session_metadata_and_deactivation_round_trip(
+    clean_postgres_engine,
+):
+    repo = PostgresIdentityRepository(clean_postgres_engine)
+    service = IdentityService(repo)
+    admin = service.bootstrap_admin("operator@example.com", "operator-password-123")
+    user = service.grant_access(
+        "operator@example.com",
+        "operator-password-123",
+        "participant@example.com",
+        "password456",
+    )
+    _, token = service.login("participant@example.com", "password456")
+
+    sessions = service.operator_list_sessions(
+        "operator@example.com", "operator-password-123", "participant@example.com"
+    )
+    assert len(sessions) == 1
+    assert sessions[0].user_id == user.id
+    assert not hasattr(sessions[0], "token_hash")
+
+    service.operator_set_active(
+        "operator@example.com", "operator-password-123", user.email, False
+    )
+    assert repo.get_user_by_id(user.id).is_active is False
+    assert repo.count_admins() == 1
+    assert admin.role.value == "admin"
+    with pytest.raises(SessionInvalidError):
+        service.authenticate(token)

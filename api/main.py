@@ -32,6 +32,7 @@ from vectorx.balance.errors import (
 )
 from vectorx.catalog.errors import CatalogError, CatalogNotFoundError
 from vectorx.core.errors import VectorXError
+from vectorx.environments import pilot_profile
 from vectorx.research.errors import ResearchError, ResearchNotFoundError
 from vectorx.savings.errors import SavingsError, SavingsNotFoundError
 
@@ -47,8 +48,40 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_methods=["GET", "POST", "PUT"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+def _closed_pilot_route_allowed(method: str, path: str) -> bool:
+    """Participant-facing route allowlist for the closed pilot boundary."""
+
+    if method == "OPTIONS":
+        # CORS preflight carries no domain action; the CORS middleware still
+        # checks the configured origin before a real request is allowed.
+        return True
+    normalized = path.rstrip("/") or "/"
+    if (method, normalized) in {
+        ("POST", "/auth/login"),
+        ("GET", "/auth/me"),
+        ("POST", "/auth/logout"),
+        ("GET", "/catalog/pilot/deposit-terms"),
+    }:
+        return True
+    return normalized.startswith("/savings-pilot")
+
+
+@app.middleware("http")
+async def closed_pilot_route_guard(request: Request, call_next):
+    """Hide the full research API behind the external closed-pilot origin.
+
+    Operator work uses the separate host CLI and authenticates an admin there.
+    The response is deliberately 404 so the external boundary does not disclose
+    which internal research/catalog routes exist.
+    """
+
+    if pilot_profile() and not _closed_pilot_route_allowed(request.method, request.url.path):
+        return JSONResponse(status_code=404, content={"detail": "route not found"})
+    return await call_next(request)
 
 
 @app.exception_handler(VectorXError)

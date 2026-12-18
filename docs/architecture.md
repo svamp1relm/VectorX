@@ -73,15 +73,18 @@ YAML / HTTP spec
   (условия, расходы, допущения, риски, provenance). Только Decimal, без
   FastAPI/SQLAlchemy.
 - `src/vectorx/security/` — Fernet-шифрование секретов покоя, sliding-window rate limiter (этап 1).
-- `src/vectorx/environments.py` — development/test/staging/production и режим auth (этап 1).
+- `src/vectorx/environments.py` — development/test/staging/production, режим auth
+  и закрытый маршрутный профиль пилота сбережений.
 - `src/vectorx/strategy/` — Strategy Protocol, MA, Breakout, Buy&Hold, Random Entry.
 - `src/vectorx/backtest/` — next-open historical execution.
 - `src/vectorx/statistics/` — gross/net metrics, hist, CI, comparisons, risk-adjusted ratios.
 - `src/vectorx/experiments/` — Pydantic specs, runner, sweep, OOS, export, versioning.
 - `src/vectorx/robustness/` — sensitivity, walk-forward, by-run block bootstrap.
 - `src/vectorx/storage/` — Protocol и PostgreSQL реализация с targeted reads.
-- `api/` — сборка приложения, Pydantic HTTP-схемы, routers, serialization, data sandbox.
-- `web/src/` — Vue-компоненты, typed fetch client, preferences и async analysis composable.
+- `api/` — сборка приложения, Pydantic HTTP-схемы, routers, serialization, data sandbox
+  и внешний route-allowlist закрытого пилота.
+- `web/src/` — Vue-компоненты, typed fetch client с in-memory bearer-сессией,
+  preferences и async analysis composable.
 
 ## HTTP-структура
 
@@ -100,6 +103,14 @@ YAML / HTTP spec
   `/savings-pilot/notifications*`; старый `/compare` не изменяется молча;
 - `api/routers/compare.py` — сравнение инструментов этапа 3: `POST /compare`
   (порядок вычисляет backend) и `POST /compare/early-exit` (what-if сценарий).
+
+В закрытом профиле `VECTORX_PILOT_PROFILE=true` тот же процесс отдаёт только
+auth, опубликованные пилотные условия и `/savings-pilot/*`; остальные маршруты
+возвращают 404. Маршруты пилота требуют роль участника, поэтому admin-сессия не
+получает unscoped-чтение чужих вкладов. Оператор identity работает через отдельный host CLI
+`vectorx identity`, оператор каталога — через внутренний API-процесс с
+`VECTORX_PILOT_PROFILE=false`. Локальный development/test сохраняет полный
+исследовательский интерфейс.
 
 `api/data_paths.py` проверяет принадлежность CSV к `VECTORX_DATA_ROOT`; библиотечный CSV API остаётся
 generic и не зависит от HTTP.
@@ -150,4 +161,6 @@ owner-scoped идемпотентный ключ) и `capital_deposit_record_ver
 - migration: upgrade/downgrade и чтение реальных v1 rows после upgrade;
 - API: TestClient поверх реального PostgreSQL;
 - frontend component: Vitest + Vue Test Utils;
-- browser E2E: Playwright против изолированных PostgreSQL/API/Web на отдельных портах.
+- browser E2E: Playwright против изолированных PostgreSQL/API/Web на отдельных
+  портах; `scripts/e2e.sh` прогоняет анонимный local-demo профиль и отдельный
+  закрытый auth-профиль с двумя участниками.

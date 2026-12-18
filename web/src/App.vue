@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AccountsView from './components/AccountsView.vue'
 import AutomationView from './components/AutomationView.vue'
 import BalanceView from './components/BalanceView.vue'
@@ -12,6 +12,8 @@ import GlossaryView from './components/GlossaryView.vue'
 import OutOfSampleView from './components/OutOfSampleView.vue'
 import RobustnessView from './components/RobustnessView.vue'
 import SavingsView from './components/SavingsView.vue'
+import { authRequired, authStatus, authUser } from './auth'
+import { login, logout } from './api'
 import { usePreferences } from './preferences'
 
 type View =
@@ -31,6 +33,13 @@ const selectedBatchId = ref<number | null>(null)
 const selectedExperimentName = ref('')
 const activeCheck = ref<ResearchCheck>(null)
 const { locale, theme, setLocale, setTheme, t } = usePreferences()
+const loginEmail = ref('')
+const loginPassword = ref('')
+const loginError = ref('')
+
+const isAuthGate = computed(
+  () => authRequired && authStatus.value !== 'authenticated',
+)
 
 const routeNames: View[] = [
   'experiments',
@@ -104,6 +113,24 @@ function showGuide() {
   resetSelection()
 }
 
+async function submitLogin() {
+  loginError.value = ''
+  try {
+    await login(loginEmail.value.trim(), loginPassword.value)
+    loginPassword.value = ''
+  } catch (error) {
+    loginError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+async function handleLogout() {
+  try {
+    await logout()
+  } catch {
+    // A revoked or expired session already switches the app to the login gate.
+  }
+}
+
 function selectExperiment(id: number) {
   selectedId.value = id
   activeCheck.value = null
@@ -171,6 +198,17 @@ onUnmounted(() => {
         </div>
       </nav>
       <div class="preferences">
+        <div v-if="authRequired" class="preference-control session-control">
+          <span>{{ authUser?.email ?? t('auth.sessionAnonymous') }}</span>
+          <button
+            v-if="authStatus === 'authenticated'"
+            type="button"
+            data-testid="logout"
+            @click="handleLogout"
+          >
+            {{ t('auth.logout') }}
+          </button>
+        </div>
         <div class="preference-control" data-testid="language-switch">
           <span>{{ t('controls.language') }}</span>
           <div class="segmented-control">
@@ -216,7 +254,43 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <template v-if="view === 'experiments'">
+    <section v-if="isAuthGate" class="auth-panel" data-testid="auth-panel" aria-live="polite">
+      <h1>{{ t('auth.title') }}</h1>
+      <p v-if="authStatus === 'expired'">{{ t('auth.expired') }}</p>
+      <p v-else>{{ t('auth.intro') }}</p>
+      <form class="auth-form" @submit.prevent="submitLogin">
+        <label>
+          <span>{{ t('auth.email') }}</span>
+          <input
+            v-model="loginEmail"
+            type="email"
+            name="email"
+            autocomplete="username"
+            required
+          />
+        </label>
+        <label>
+          <span>{{ t('auth.password') }}</span>
+          <input
+            v-model="loginPassword"
+            type="password"
+            name="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <p v-if="loginError" class="error-message" role="alert">{{ loginError }}</p>
+        <button class="primary-action" type="submit" :disabled="authStatus === 'authenticating'">
+          {{
+            authStatus === 'authenticating'
+              ? t('state.loading')
+              : t('auth.login')
+          }}
+        </button>
+      </form>
+    </section>
+
+    <template v-else-if="view === 'experiments'">
       <ExperimentsList v-if="selectedId === null" @select="selectExperiment" />
       <template v-else>
         <ExperimentDetail

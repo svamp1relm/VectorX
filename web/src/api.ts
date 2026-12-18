@@ -88,6 +88,13 @@ import type {
   WalkForwardRequest,
   WalkForwardResult,
 } from './types'
+import {
+  clearAuthSession,
+  getAuthToken,
+  setAuthSession,
+  startAuthenticating,
+  type AuthUser,
+} from './auth'
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://127.0.0.1:8001'
 
@@ -103,36 +110,72 @@ async function parseErrorDetail(response: Response): Promise<string> {
   return response.statusText || 'no error detail provided'
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`)
+async function requestJson<T>(
+  method: 'GET' | 'POST' | 'PUT',
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {}
+  const token = getAuthToken()
+  if (token !== null) headers.Authorization = `Bearer ${token}`
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  const response =
+    method === 'GET' && token === null
+      ? await fetch(`${API_BASE}${path}`)
+      : await fetch(`${API_BASE}${path}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        })
   if (!response.ok) {
-    throw new Error(`VectorX API request failed: ${response.status} ${path}: ${await parseErrorDetail(response)}`)
+    if (response.status === 401 && token !== null) {
+      clearAuthSession(true)
+    }
+    throw new Error(
+      `VectorX API request failed: ${response.status} ${path}: ${await parseErrorDetail(response)}`,
+    )
   }
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+async function getJson<T>(path: string): Promise<T> {
+  return requestJson<T>('GET', path)
 }
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    throw new Error(`VectorX API request failed: ${response.status} ${path}: ${await parseErrorDetail(response)}`)
-  }
-  return (await response.json()) as T
+  return requestJson<T>('POST', path, body)
 }
 
 async function putJson<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    throw new Error(`VectorX API request failed: ${response.status} ${path}: ${await parseErrorDetail(response)}`)
+  return requestJson<T>('PUT', path, body)
+}
+
+interface LoginResponse {
+  token: string
+  token_type: 'bearer'
+  user: AuthUser
+}
+
+export async function login(email: string, password: string): Promise<AuthUser> {
+  startAuthenticating()
+  try {
+    const session = await requestJson<LoginResponse>('POST', '/auth/login', {
+      email,
+      password,
+    })
+    setAuthSession(session.token, session.user)
+    return session.user
+  } catch (error) {
+    clearAuthSession()
+    throw error
   }
-  return (await response.json()) as T
+}
+
+export async function logout(): Promise<void> {
+  await requestJson<void>('POST', '/auth/logout', {})
+  clearAuthSession()
 }
 
 export function listExperiments(): Promise<ExperimentSummaryItem[]> {

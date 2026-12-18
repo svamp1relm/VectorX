@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   compareExpectancy,
   getBlockBootstrap,
@@ -9,7 +9,9 @@ import {
   listExperiments,
   runSensitivity,
   runWalkForward,
+  login,
 } from './api'
+import { authStatus, authUser, getAuthToken, resetAuthForTests } from './auth'
 
 function mockFetchOnce(body: unknown, ok = true, status = 200) {
   const fetchMock = vi.fn().mockResolvedValue({
@@ -22,6 +24,10 @@ function mockFetchOnce(body: unknown, ok = true, status = 200) {
 }
 
 describe('api client', () => {
+  beforeEach(() => {
+    resetAuthForTests()
+  })
+
   it('listExperiments calls GET /experiments and returns parsed JSON', async () => {
     const fetchMock = mockFetchOnce([{ id: 1 }])
 
@@ -156,5 +162,77 @@ describe('api client', () => {
         /\/experiments\/26\/robustness\/block-bootstrap\?block_size=20&seed=7&confidence=0\.9&n_resamples=500&cost_basis=gross_r$/,
       ),
     )
+  })
+
+  it('login stores only an in-memory token and later requests send it', async () => {
+    const user = {
+      id: 1,
+      email: 'participant@example.com',
+      role: 'user',
+      is_active: true,
+      created_at: '2026-12-18T00:00:00Z',
+    }
+    const loginMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ token: 'raw-token', token_type: 'bearer', user }),
+    })
+    vi.stubGlobal('fetch', loginMock)
+
+    await login('participant@example.com', 'password123')
+
+    expect(getAuthToken()).toBe('raw-token')
+    expect(authUser.value).toEqual(user)
+    expect(authStatus.value).toBe('authenticated')
+    expect(window.localStorage.getItem('vectorx.authToken')).toBeNull()
+
+    const requestMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => [],
+    })
+    vi.stubGlobal('fetch', requestMock)
+    await listExperiments()
+
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer raw-token' }),
+      }),
+    )
+  })
+
+  it('an authenticated 401 clears the in-memory session as expired', async () => {
+    const user = {
+      id: 1,
+      email: 'participant@example.com',
+      role: 'user',
+      is_active: true,
+      created_at: '2026-12-18T00:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ token: 'raw-token', token_type: 'bearer', user }),
+      }),
+    )
+    await login('participant@example.com', 'password123')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        json: async () => ({ detail: 'session is invalid or expired' }),
+      }),
+    )
+
+    await expect(listExperiments()).rejects.toThrow('401')
+    expect(getAuthToken()).toBeNull()
+    expect(authStatus.value).toBe('expired')
+    expect(authUser.value).toBeNull()
   })
 })

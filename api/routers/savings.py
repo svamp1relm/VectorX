@@ -14,10 +14,10 @@ from fastapi import APIRouter, Depends
 from api.dependencies import (
     AuthContext,
     get_accounts_service,
-    get_auth_context,
     get_catalog_service,
     get_savings_comparison_service,
     get_savings_notification_service,
+    get_savings_participant,
 )
 from api.schemas import (
     SavingsComparisonRequest,
@@ -225,7 +225,7 @@ def _require_published_offer(
 def compare(
     payload: SavingsComparisonRequest,
     service: SavingsComparisonService = Depends(get_savings_comparison_service),
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
 ) -> dict[str, Any]:
     manual = None
     if payload.manual_offer is not None:
@@ -279,7 +279,7 @@ def compare(
 @router.get("/deposits")
 def list_savings_deposits(
     include_closed: bool = False,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
 ) -> list[dict[str, Any]]:
     return [
@@ -292,7 +292,7 @@ def list_savings_deposits(
 
 @router.get("/notifications/preferences")
 def get_savings_notification_preference(
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: SavingsNotificationService = Depends(get_savings_notification_service),
 ) -> dict[str, Any]:
     return _notification_preference(
@@ -303,7 +303,7 @@ def get_savings_notification_preference(
 @router.put("/notifications/preferences")
 def set_savings_notification_preference(
     payload: SavingsNotificationPreferenceRequest,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: SavingsNotificationService = Depends(get_savings_notification_service),
 ) -> dict[str, Any]:
     preference = service.set_notification_preference(
@@ -315,7 +315,7 @@ def set_savings_notification_preference(
 @router.get("/notifications")
 def list_savings_notifications(
     include_history: bool = False,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: SavingsNotificationService = Depends(get_savings_notification_service),
 ) -> list[dict[str, Any]]:
     return [
@@ -329,7 +329,7 @@ def list_savings_notifications(
 @router.post("/notifications/{notification_id}/read")
 def mark_savings_notification_read(
     notification_id: int,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: SavingsNotificationService = Depends(get_savings_notification_service),
 ) -> dict[str, Any]:
     return _notification(
@@ -342,7 +342,7 @@ def mark_savings_notification_read(
 @router.post("/deposits", status_code=201)
 def create_savings_deposit(
     payload: SavingsDepositCreateRequest,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
     catalog: CatalogService = Depends(get_catalog_service),
 ) -> dict[str, Any]:
@@ -366,7 +366,7 @@ def create_savings_deposit(
 @router.get("/deposits/{deposit_id}")
 def get_savings_deposit(
     deposit_id: int,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
 ) -> dict[str, Any]:
     return _deposit(
@@ -378,7 +378,7 @@ def get_savings_deposit(
 def correct_savings_deposit(
     deposit_id: int,
     payload: SavingsDepositCorrectionRequest,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
     catalog: CatalogService = Depends(get_catalog_service),
     notifications: SavingsNotificationService = Depends(
@@ -406,7 +406,7 @@ def correct_savings_deposit(
 def close_savings_deposit(
     deposit_id: int,
     payload: SavingsDepositCloseRequest,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
     notifications: SavingsNotificationService = Depends(
         get_savings_notification_service
@@ -427,7 +427,7 @@ def close_savings_deposit(
 def extend_savings_deposit(
     deposit_id: int,
     payload: SavingsDepositExtensionRequest,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
     catalog: CatalogService = Depends(get_catalog_service),
     notifications: SavingsNotificationService = Depends(
@@ -461,7 +461,7 @@ def extend_savings_deposit(
 @router.get("/deposits/{deposit_id}/history")
 def savings_deposit_history(
     deposit_id: int,
-    auth: AuthContext = Depends(get_auth_context),
+    auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
 ) -> list[dict[str, Any]]:
     return [

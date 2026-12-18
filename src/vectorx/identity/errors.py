@@ -29,3 +29,15 @@ class SessionInvalidError(IdentityError):
 
 class ResetTokenInvalidError(IdentityError):
     """Raised when a password-reset token is unknown, expired, or used."""
+
+
+class AdminAlreadyExistsError(IdentityError):
+    """Raised when a non-empty system attempts bootstrap of another admin."""
+
+
+class OperatorRoleError(IdentityError):
+    """Raised when a non-admin account tries an operator-only operation."""
+
+
+class UserNotFoundError(IdentityError):
+    """Raised when an operator targets an unknown user."""

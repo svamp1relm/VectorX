@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session as OrmSession
 
@@ -66,11 +66,13 @@ class PostgresIdentityRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def create_user(self, email: str, password_hash: str) -> User:
+    def create_user(
+        self, email: str, password_hash: str, role: Role = Role.USER
+    ) -> User:
         row = UserRow(
             email=email,
             password_hash=password_hash,
-            role=Role.USER.value,
+            role=role.value,
             is_active=True,
             created_at=datetime.now(UTC),
         )
@@ -131,6 +133,33 @@ class PostgresIdentityRepository:
         with OrmSession(self._engine) as session:
             session.execute(delete(SessionRow).where(SessionRow.user_id == user_id))
             session.commit()
+
+    def list_sessions(self, user_id: int) -> tuple[Session, ...]:
+        with OrmSession(self._engine) as session:
+            rows = session.execute(
+                select(SessionRow)
+                .where(SessionRow.user_id == user_id)
+                .order_by(SessionRow.id.desc())
+            ).scalars()
+            return tuple(_session_from_row(row) for row in rows)
+
+    def set_user_active(self, user_id: int, is_active: bool) -> None:
+        with OrmSession(self._engine) as session:
+            row = session.get(UserRow, user_id)
+            if row is None:
+                return
+            row.is_active = is_active
+            session.commit()
+
+    def count_admins(self) -> int:
+        with OrmSession(self._engine) as session:
+            return int(
+                session.execute(
+                    select(func.count()).select_from(UserRow).where(
+                        UserRow.role == Role.ADMIN.value
+                    )
+                ).scalar_one()
+            )
 
     def create_password_reset(
         self, user_id: int, token_hash: str, ttl_minutes: int

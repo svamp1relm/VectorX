@@ -9,10 +9,13 @@ not silent fallbacks.
 import argparse
 import os
 import sys
+from getpass import getpass
 from pathlib import Path
 
 from vectorx.experiments.runner import run_experiment
 from vectorx.experiments.spec import load_experiment_spec
+from vectorx.identity.errors import IdentityError
+from vectorx.identity.models import Role
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -45,6 +48,77 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Raw demo snapshot JSON",
     )
 
+    identity_parser = subparsers.add_parser(
+        "identity", help="Closed-pilot identity operations (operator surface)"
+    )
+    identity_subparsers = identity_parser.add_subparsers(
+        dest="identity_command", required=True
+    )
+
+    bootstrap_admin_parser = identity_subparsers.add_parser(
+        "bootstrap-admin", help="Create the first admin when no admin exists"
+    )
+    bootstrap_admin_parser.add_argument("--email", required=True)
+    bootstrap_admin_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the new password from stdin (for isolated automation only)",
+    )
+
+    grant_access_parser = identity_subparsers.add_parser(
+        "grant-access", help="Create a participant account"
+    )
+    grant_access_parser.add_argument("--email", required=True)
+    grant_access_parser.add_argument("--role", choices=("user", "admin"), default="user")
+    grant_access_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the participant password from stdin (for isolated automation only)",
+    )
+    grant_access_parser.add_argument(
+        "--operator-email", help="Admin email (or VECTORX_OPERATOR_EMAIL)"
+    )
+
+    reset_password_parser = identity_subparsers.add_parser(
+        "reset-password", help="Reset a password after identity verification"
+    )
+    reset_password_parser.add_argument("--email", required=True)
+    reset_password_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the new password from stdin (for isolated automation only)",
+    )
+    reset_password_parser.add_argument(
+        "--operator-email", help="Admin email (or VECTORX_OPERATOR_EMAIL)"
+    )
+
+    revoke_sessions_parser = identity_subparsers.add_parser(
+        "revoke-sessions", help="Revoke all active sessions of one user"
+    )
+    revoke_sessions_parser.add_argument("--email", required=True)
+    revoke_sessions_parser.add_argument(
+        "--operator-email", help="Admin email (or VECTORX_OPERATOR_EMAIL)"
+    )
+
+    set_active_parser = identity_subparsers.add_parser(
+        "set-active", help="Activate or deactivate one user"
+    )
+    set_active_parser.add_argument("--email", required=True)
+    set_active_parser.add_argument(
+        "--active", choices=("true", "false"), required=True
+    )
+    set_active_parser.add_argument(
+        "--operator-email", help="Admin email (or VECTORX_OPERATOR_EMAIL)"
+    )
+
+    list_sessions_parser = identity_subparsers.add_parser(
+        "list-sessions", help="Show session metadata without token digests"
+    )
+    list_sessions_parser.add_argument("--email", required=True)
+    list_sessions_parser.add_argument(
+        "--operator-email", help="Admin email (or VECTORX_OPERATOR_EMAIL)"
+    )
+
     return parser
 
 
@@ -57,6 +131,63 @@ def _require_database_url() -> str:
             "(e.g. postgresql+psycopg://user@host/db) and try again."
         )
     return db_url
+
+
+def _read_stdin_password() -> str:
+    password = sys.stdin.readline().rstrip("\r\n")
+    if not password:
+        raise SystemExit("empty password supplied on stdin")
+    return password
+
+
+def _prompt_password(*, confirm: bool = False) -> str:
+    password = getpass("Password: ")
+    if not password:
+        raise SystemExit("password must not be empty")
+    if confirm:
+        repeated = getpass("Repeat password: ")
+        if password != repeated:
+            raise SystemExit("passwords do not match")
+    return password
+
+
+def _operator_credentials(operator_email: str | None) -> tuple[str, str]:
+    email = operator_email or os.environ.get("VECTORX_OPERATOR_EMAIL")
+    if not email:
+        email = input("Operator email: ").strip()
+    password = os.environ.get("VECTORX_OPERATOR_PASSWORD")
+    if not password:
+        password = getpass("Operator password: ")
+    return email, password
+
+
+def _identity_command_runner():
+    db_url = _require_database_url()
+
+    try:
+        from sqlalchemy import create_engine
+
+        from vectorx.identity.service import IdentityService
+        from vectorx.storage.postgres.identity_repository import (
+            PostgresIdentityRepository,
+        )
+    except ImportError as exc:
+        print(
+            "PostgreSQL support is not installed. Install it with: "
+            "pip install -e '.[postgres]'",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+
+    engine = create_engine(db_url)
+
+    def run(action):
+        try:
+            return action(IdentityService(PostgresIdentityRepository(engine)))
+        finally:
+            engine.dispose()
+
+    return run
 
 
 def _run_command(config_path: Path) -> int:
@@ -240,6 +371,108 @@ def _seed_savings_demo_command(path: Path) -> int:
     return 0
 
 
+def _identity_bootstrap_admin_command(email: str, password_stdin: bool) -> int:
+    password = _read_stdin_password() if password_stdin else _prompt_password(confirm=True)
+    runner = _identity_command_runner()
+    user = runner(lambda service: service.bootstrap_admin(email, password))
+    print(f"user_id: {user.id}")
+    print(f"email: {user.email}")
+    print(f"role: {user.role.value}")
+    return 0
+
+
+def _identity_grant_access_command(
+    email: str, role: str, password_stdin: bool, operator_email: str | None
+) -> int:
+    password = _read_stdin_password() if password_stdin else _prompt_password(confirm=True)
+    operator, operator_password = _operator_credentials(operator_email)
+    runner = _identity_command_runner()
+    user = runner(
+        lambda service: service.grant_access(
+            operator,
+            operator_password,
+            email,
+            password,
+            role=Role.ADMIN if role == "admin" else Role.USER,
+        )
+    )
+    print(f"user_id: {user.id}")
+    print(f"email: {user.email}")
+    print(f"role: {user.role.value}")
+    return 0
+
+
+def _identity_reset_password_command(
+    email: str, password_stdin: bool, operator_email: str | None
+) -> int:
+    password = _read_stdin_password() if password_stdin else _prompt_password(confirm=True)
+    operator, operator_password = _operator_credentials(operator_email)
+    runner = _identity_command_runner()
+    user = runner(
+        lambda service: service.operator_reset_password(
+            operator, operator_password, email, password
+        )
+    )
+    print(f"user_id: {user.id}")
+    print(f"email: {user.email}")
+    print("sessions_revoked: all")
+    return 0
+
+
+def _identity_revoke_sessions_command(
+    email: str, operator_email: str | None
+) -> int:
+    operator, operator_password = _operator_credentials(operator_email)
+    runner = _identity_command_runner()
+    revoked = runner(
+        lambda service: service.operator_revoke_sessions(
+            operator, operator_password, email
+        )
+    )
+    print(f"email: {email}")
+    print(f"active_sessions_revoked: {revoked}")
+    return 0
+
+
+def _identity_set_active_command(
+    email: str, active: str, operator_email: str | None
+) -> int:
+    operator, operator_password = _operator_credentials(operator_email)
+    runner = _identity_command_runner()
+    user = runner(
+        lambda service: service.operator_set_active(
+            operator,
+            operator_password,
+            email,
+            active == "true",
+        )
+    )
+    print(f"user_id: {user.id}")
+    print(f"email: {user.email}")
+    print(f"active: {'true' if user.is_active else 'false'}")
+    return 0
+
+
+def _identity_list_sessions_command(
+    email: str, operator_email: str | None
+) -> int:
+    operator, operator_password = _operator_credentials(operator_email)
+    runner = _identity_command_runner()
+    sessions = runner(
+        lambda service: service.operator_list_sessions(
+            operator, operator_password, email
+        )
+    )
+    print(f"email: {email}")
+    print(f"session_count: {len(sessions)}")
+    for session in sessions:
+        print(f"session_id: {session.id}")
+        print(f"created_at: {session.created_at.isoformat()}")
+        print(f"expires_at: {session.expires_at.isoformat()}")
+        print(f"revoked_at: {session.revoked_at.isoformat() if session.revoked_at else 'null'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
@@ -249,5 +482,37 @@ def main(argv: list[str] | None = None) -> int:
         return _jobs_run_due_command(args.limit)
     if args.command == "savings-pilot" and args.savings_command == "seed-demo":
         return _seed_savings_demo_command(args.file)
+    if args.command == "identity":
+        try:
+            if args.identity_command == "bootstrap-admin":
+                return _identity_bootstrap_admin_command(
+                    args.email, args.password_stdin
+                )
+            if args.identity_command == "grant-access":
+                return _identity_grant_access_command(
+                    args.email,
+                    args.role,
+                    args.password_stdin,
+                    args.operator_email,
+                )
+            if args.identity_command == "reset-password":
+                return _identity_reset_password_command(
+                    args.email, args.password_stdin, args.operator_email
+                )
+            if args.identity_command == "revoke-sessions":
+                return _identity_revoke_sessions_command(
+                    args.email, args.operator_email
+                )
+            if args.identity_command == "set-active":
+                return _identity_set_active_command(
+                    args.email, args.active, args.operator_email
+                )
+            if args.identity_command == "list-sessions":
+                return _identity_list_sessions_command(
+                    args.email, args.operator_email
+                )
+        except IdentityError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
     raise SystemExit(f"unknown command: {args.command}")

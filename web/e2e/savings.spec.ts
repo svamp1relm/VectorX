@@ -1,9 +1,18 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
 const apiBase = process.env.E2E_API_BASE ?? 'http://127.0.0.1:8001'
 const repositoryRoot = path.resolve(process.cwd(), '..')
+const authRequired = process.env.E2E_AUTH_REQUIRED === 'true'
+const participantOne = {
+  email: 'participant-one@example.com',
+  password: 'participant-one-password-123',
+}
+const participantTwo = {
+  email: 'participant-two@example.com',
+  password: 'participant-two-password-123',
+}
 
 function runVectorx(arguments_: string[]): string {
   return execFileSync('uv', ['run', 'vectorx', ...arguments_], {
@@ -19,13 +28,38 @@ function isoDateInDays(days: number): string {
   return value.toISOString().slice(0, 10)
 }
 
-async function expectDemoCatalog(request: APIRequestContext) {
+async function expectDemoCatalog(
+  request: APIRequestContext,
+  participant = participantOne,
+) {
+  const headers: Record<string, string> = {}
+  if (authRequired) {
+    const login = await request.post(`${apiBase}/auth/login`, {
+      data: participant,
+    })
+    expect(login.ok()).toBeTruthy()
+    const session = (await login.json()) as { token: string }
+    headers.Authorization = `Bearer ${session.token}`
+  }
   const response = await request.get(
     `${apiBase}/catalog/pilot/deposit-terms?on_date=2026-12-16`,
+    { headers },
   )
   expect(response.ok()).toBeTruthy()
   const points = (await response.json()) as Array<{ value?: { product_name?: string } }>
   expect(points).toHaveLength(3)
+}
+
+async function loginInUi(
+  page: Page,
+  participant: { email: string; password: string },
+) {
+  if (!authRequired) return
+  await expect(page.getByTestId('auth-panel')).toBeVisible()
+  await page.getByLabel('Email').fill(participant.email)
+  await page.getByLabel('Password').fill(participant.password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByTestId('auth-panel')).not.toBeVisible()
 }
 
 test('compares the demo deposit catalog and a bank offer in the UI', async ({
@@ -35,6 +69,7 @@ test('compares the demo deposit catalog and a bank offer in the UI', async ({
   await expectDemoCatalog(request)
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto('/')
+  await loginInUi(page, participantOne)
 
   const savingsButton = page.getByRole('button', { name: 'Savings', exact: true })
   await savingsButton.focus()
@@ -117,6 +152,7 @@ test('creates one maturity reminder and returns to a fresh comparison', async ({
 }) => {
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto('/#savings')
+  await loginInUi(page, participantTwo)
   await expect(page.getByTestId('savings-form')).toBeVisible()
 
   const reminderToggle = page.getByTestId('savings-notification-toggle')
@@ -137,6 +173,7 @@ test('creates one maturity reminder and returns to a fresh comparison', async ({
   runVectorx(['jobs', 'run-due'])
   runVectorx(['jobs', 'run-due'])
   await page.reload()
+  await loginInUi(page, participantTwo)
 
   const reminders = page.getByTestId('savings-notifications')
   await expect(reminders).toContainText('The deposit ends soon')
@@ -165,6 +202,7 @@ test('creates one maturity reminder and returns to a fresh comparison', async ({
   await expect(reminders).toContainText('No active reminders')
   runVectorx(['jobs', 'run-due'])
   await page.reload()
+  await loginInUi(page, participantTwo)
   await expect(page.getByTestId('savings-notifications')).toContainText(
     'No active reminders',
   )

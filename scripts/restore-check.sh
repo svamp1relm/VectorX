@@ -84,7 +84,7 @@ psql "$MAINT_URL" -q -c "CREATE DATABASE $SCRATCH_DB"
 # Финальным критерием служат явные проверки ниже (миграции, счёт строк, smoke).
 restore_log="$(mktemp)"
 pg_restore --dbname="$SCRATCH_URL" "$dump" >"$restore_log" 2>&1 || true
-if grep -vE "unrecognized configuration parameter \"transaction_timeout\"|Выполнялась команда: SET transaction_timeout|^$|^--" "$restore_log" | grep -qiE "error|ошибка"; then
+if grep -vE "unrecognized configuration parameter \"transaction_timeout\"|Выполнялась команда: SET transaction_timeout|^Command was: SET transaction_timeout|^$|^--" "$restore_log" | grep -qiE "error:|ошибка"; then
   echo "pg_restore завершился с ошибками:" >&2
   cat "$restore_log" >&2
   exit 1

@@ -2,7 +2,12 @@
 
 import pytest
 
-from vectorx.environments import Environment, auth_required, current_environment
+from vectorx.environments import (
+    Environment,
+    auth_required,
+    current_environment,
+    pilot_profile,
+)
 from vectorx.security.rate_limit import RateLimiter
 from vectorx.security.secrets import (
     SecretCipher,
@@ -90,3 +95,19 @@ def test_auth_required_rules(monkeypatch):
     monkeypatch.setenv("VECTORX_ENV", "development")
     monkeypatch.setenv("VECTORX_AUTH_REQUIRED", "true")
     assert auth_required()
+
+
+def test_pilot_profile_rules(monkeypatch):
+    monkeypatch.setenv("VECTORX_ENV", "development")
+    monkeypatch.delenv("VECTORX_PILOT_PROFILE", raising=False)
+    assert not pilot_profile()
+
+    monkeypatch.setenv("VECTORX_ENV", "production")
+    assert pilot_profile()
+
+    monkeypatch.setenv("VECTORX_PILOT_PROFILE", "false")
+    assert not pilot_profile()
+
+    monkeypatch.setenv("VECTORX_ENV", "staging")
+    monkeypatch.setenv("VECTORX_PILOT_PROFILE", "true")
+    assert pilot_profile()
