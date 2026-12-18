@@ -109,6 +109,8 @@ class SavingsNotificationRepository(Protocol):
         self, owner_id: int | None, *, reason: str, now: datetime
     ) -> int: ...
 
+    def reactivate_owner_notifications(self, owner_id: int | None) -> int: ...
+
 
 class SavingsDepositReader(Protocol):
     def list_savings_deposits(
@@ -143,7 +145,9 @@ class SavingsNotificationService:
         preference = self._repository.set_notification_preference(
             owner_id, enabled=enabled, now=self._now()
         )
-        if not enabled:
+        if enabled:
+            self._repository.reactivate_owner_notifications(owner_id)
+        else:
             self._repository.deactivate_owner_notifications(
                 owner_id, reason=NOTIFICATION_DISABLED, now=self._now()
             )
@@ -156,20 +160,41 @@ class SavingsNotificationService:
         different unique key and therefore a new event, while the old event is
         deactivated.
         """
+        return self._evaluate(owner_scope=None, owner_id=None)
+
+    def evaluate_owner(self, owner_id: int | None) -> dict:
+        """Evaluate one owner immediately after a preference or deposit change.
+
+        The daily scheduler remains the fallback for dates that enter the
+        window later, but a participant should not have to wait until the next
+        scheduler pass after explicitly enabling reminders or recording a
+        deposit that is already inside the window.
+        """
+        if owner_id is None:
+            return self.evaluate_all()
+        return self._evaluate(owner_scope=owner_id, owner_id=owner_id)
+
+    def _evaluate(self, *, owner_scope: int | None, owner_id: int | None) -> dict:
         now = self._now()
         today = now.astimezone(PILOT_TIMEZONE).date()
-        preferences = self._repository.list_notification_preferences()
-        enabled_owners = {
-            preference.owner_id for preference in preferences if preference.enabled
-        }
+        if owner_id is None:
+            preferences = self._repository.list_notification_preferences()
+            enabled_owners = {
+                preference.owner_id
+                for preference in preferences
+                if preference.enabled
+            }
+        else:
+            preference = self._repository.get_notification_preference(owner_id)
+            enabled_owners = {owner_id} if preference.enabled else set()
         deposits = self._deposits.list_savings_deposits(
-            owner_scope=None, include_closed=True
+            owner_scope=owner_scope, include_closed=True
         )
         deposit_by_id = {view.deposit.id: view for view in deposits}
 
         deactivated = 0
         for event in self._repository.list_notifications(
-            owner_scope=None, include_history=False
+            owner_scope=owner_scope, include_history=False
         ):
             reason = self._invalid_active_reason(
                 event, deposit_by_id.get(event.deposit_id), enabled_owners, today

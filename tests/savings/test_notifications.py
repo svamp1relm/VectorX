@@ -172,3 +172,58 @@ def test_window_is_evaluated_in_pilot_timezone_and_is_owner_scoped(
         for item in service.list_notifications(owner_scope=owner.id)
     ] == [late.deposit.id]
     assert service.list_notifications(owner_scope=other.id) == ()
+
+
+def test_evaluate_owner_refreshes_only_that_owner(clean_postgres_engine, service, accounts):
+    identity = IdentityService(PostgresIdentityRepository(clean_postgres_engine))
+    owner = identity.register("refresh-owner@example.com", "password123")
+    other = identity.register("refresh-other@example.com", "password123")
+    mine = accounts.add_savings_deposit(
+        owner_id=owner.id,
+        owner_scope=owner.id,
+        **_payload(
+            request_key="notification-key-refresh-owner",
+            maturity_date=date(2026, 1, 23),
+        ),
+    )
+    accounts.add_savings_deposit(
+        owner_id=other.id,
+        owner_scope=other.id,
+        **_payload(
+            request_key="notification-key-refresh-other",
+            maturity_date=date(2026, 1, 23),
+        ),
+    )
+    service.set_notification_preference(owner.id, enabled=True)
+    service.set_notification_preference(other.id, enabled=True)
+
+    result = service.evaluate_owner(owner.id)
+
+    assert result["notifications_created"] == 1
+    assert [
+        item.notification.deposit_id
+        for item in service.list_notifications(owner_scope=owner.id)
+    ] == [mine.deposit.id]
+    assert service.list_notifications(owner_scope=other.id) == ()
+
+
+def test_reenabling_restores_only_the_user_disabled_event(service, accounts):
+    deposit = accounts.add_savings_deposit(
+        owner_id=None,
+        owner_scope=None,
+        **_payload(maturity_date=date(2026, 1, 23)),
+    )
+    service.set_notification_preference(None, enabled=True)
+    assert service.evaluate_all()["notifications_created"] == 1
+
+    service.set_notification_preference(None, enabled=False)
+    assert service.list_notifications(owner_scope=None) == ()
+
+    service.set_notification_preference(None, enabled=True)
+    active = service.list_notifications(owner_scope=None)
+    assert [item.notification.deposit_id for item in active] == [deposit.deposit.id]
+
+    service.mark_notification_read(active[0].notification.id, owner_scope=None)
+    service.set_notification_preference(None, enabled=False)
+    service.set_notification_preference(None, enabled=True)
+    assert service.list_notifications(owner_scope=None) == ()

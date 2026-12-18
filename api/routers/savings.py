@@ -309,6 +309,8 @@ def set_savings_notification_preference(
     preference = service.set_notification_preference(
         auth.owner_id_on_create, enabled=payload.enabled
     )
+    if payload.enabled:
+        service.evaluate_owner(auth.owner_id_on_create)
     return _notification_preference(preference)
 
 
@@ -345,6 +347,9 @@ def create_savings_deposit(
     auth: AuthContext = Depends(get_savings_participant),
     service: AccountsService = Depends(get_accounts_service),
     catalog: CatalogService = Depends(get_catalog_service),
+    notifications: SavingsNotificationService = Depends(
+        get_savings_notification_service
+    ),
 ) -> dict[str, Any]:
     if payload.deposit_terms_id is not None:
         _require_published_offer(payload.deposit_terms_id, catalog)
@@ -360,6 +365,7 @@ def create_savings_deposit(
         deposit_terms_id=payload.deposit_terms_id,
         note=payload.note,
     )
+    notifications.evaluate_owner(auth.owner_id_on_create)
     return _deposit(view)
 
 
@@ -399,6 +405,7 @@ def correct_savings_deposit(
         note=payload.note,
     )
     notifications.invalidate_deposit(deposit_id, owner_scope=auth.owner_scope)
+    notifications.evaluate_owner(auth.owner_id_on_create)
     return _deposit(view)
 
 
@@ -451,6 +458,7 @@ def extend_savings_deposit(
         confirmed=payload.confirm,
     )
     notifications.invalidate_deposit(deposit_id, owner_scope=auth.owner_scope)
+    notifications.evaluate_owner(auth.owner_id_on_create)
     return {
         "old": _deposit(result.old),
         "new": _deposit(result.new.view),

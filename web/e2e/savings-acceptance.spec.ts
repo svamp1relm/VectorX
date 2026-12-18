@@ -63,16 +63,22 @@ async function apiLogin(
 test('participant one completes the closed-pilot path in Russian', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 375, height: 667 })
+  await page.setViewportSize({ width: 320, height: 700 })
   await page.goto('/#savings')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
   await page.getByRole('button', { name: 'RU', exact: true }).click()
   await page.getByRole('button', { name: 'Тёмная' }).click()
   await loginInRussian(page, participantOne)
   await expect(page.getByTestId('savings-form')).toBeVisible()
+  const reminderToggle = page.getByTestId('savings-notification-toggle')
+  const reminders = page.getByTestId('savings-notifications')
 
   await test.step('compares a bank offer with the published catalog', async () => {
     const amount = page.getByLabel('Сумма, ₽')
+    const amountBox = await amount.boundingBox()
+    const openingDateBox = await page.getByLabel('Дата открытия').boundingBox()
+    expect(amountBox?.width ?? 0).toBeGreaterThan(240)
+    expect(openingDateBox?.width ?? 0).toBeGreaterThan(240)
     await amount.fill('100 000,50')
     await amount.click()
     await page.keyboard.press('Tab')
@@ -111,6 +117,18 @@ test('participant one completes the closed-pilot path in Russian', async ({
     )
     const yearGroup = page.getByTestId('savings-group-2027-12-16')
     await expect(yearGroup).toContainText('16.12.2027')
+    const mobileTableCells = yearGroup.locator('tbody tr').first().locator('td')
+    await expect(mobileTableCells).toHaveCount(6)
+    const mobileLabels = await mobileTableCells.evaluateAll((cells) =>
+      cells.map((cell) => getComputedStyle(cell, '::before').content),
+    )
+    expect(mobileLabels).toContain('"Предложение"')
+    expect(mobileLabels).toContain('"Сумма к окончанию, до налога"')
+    expect(mobileLabels).toContain('"Действия"')
+    const mobileCellWidths = await mobileTableCells.evaluateAll((cells) =>
+      cells.map((cell) => cell.getBoundingClientRect().width),
+    )
+    expect(Math.min(...mobileCellWidths)).toBeGreaterThan(240)
     const capitalizationRow = yearGroup
       .locator('tr')
       .filter({ hasText: 'Демо: Вклад с капитализацией' })
@@ -158,6 +176,8 @@ test('participant one completes the closed-pilot path in Russian', async ({
       'Демо: Вклад с капитализацией',
     )
 
+    await reminderToggle.click()
+    await expect(reminderToggle).toHaveAttribute('aria-checked', 'true')
     await page.getByTestId('add-existing-deposit').click()
     await depositForm.getByLabel('Банк').fill('Приёмочный банк')
     await depositForm.getByLabel('Продукт').fill(participantOneNearestProduct)
@@ -170,13 +190,11 @@ test('participant one completes the closed-pilot path in Russian', async ({
     await expect(deposits.locator('.savings-home__summary')).toContainText(
       formatRuDate(isoDateInDays(3)),
     )
+    await expect(reminders).toContainText('Вклад скоро заканчивается')
+    await expect(reminders.getByRole('listitem')).toHaveCount(1)
   })
 
   await test.step('returns to one fresh comparison and disables the reminder', async () => {
-    const reminderToggle = page.getByTestId('savings-notification-toggle')
-    await reminderToggle.click()
-    await expect(reminderToggle).toHaveAttribute('aria-checked', 'true')
-
     runVectorx([
       'savings-pilot',
       'seed-demo',
@@ -188,13 +206,12 @@ test('participant one completes the closed-pilot path in Russian', async ({
     await page.reload()
     await loginInRussian(page, participantOne)
 
-    const reminders = page.getByTestId('savings-notifications')
     await expect(reminders).toContainText('Вклад скоро заканчивается')
     await expect(reminders.getByRole('listitem')).toHaveCount(1)
     await reminders
       .getByRole('button', { name: 'Сравнить с актуальными предложениями' })
       .click()
-    await expect(page.getByLabel('Сумма, ₽')).toHaveValue(/^50000(?:\.0+)?$/)
+    await expect(page.getByLabel('Сумма, ₽')).toHaveValue('50 000')
     await page
       .getByTestId('savings-form')
       .getByRole('button', { name: 'Сравнить вклады' })

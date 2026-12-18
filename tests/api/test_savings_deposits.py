@@ -184,19 +184,20 @@ def test_notification_preferences_and_read_history(client, clean_postgres_engine
     )
     assert created.status_code == 201, created.text
 
+    active = client.get("/savings-pilot/notifications").json()
+    assert len(active) == 1
+    assert active[0]["deposit"]["id"] == created.json()["id"]
+    assert active[0]["status"] == "active"
+
     notification_service = SavingsNotificationService(
         PostgresSavingsNotificationRepository(clean_postgres_engine),
         PostgresAccountsRepository(clean_postgres_engine),
     )
     first = notification_service.evaluate_all()
     second = notification_service.evaluate_all()
-    assert first["notifications_created"] == 1
+    assert first["notifications_created"] == 0
     assert second["notifications_created"] == 0
 
-    active = client.get("/savings-pilot/notifications").json()
-    assert len(active) == 1
-    assert active[0]["deposit"]["id"] == created.json()["id"]
-    assert active[0]["status"] == "active"
     assert active[0]["deposit"]["amount"] == "100000.500000000000000000"
 
     read = client.post(f"/savings-pilot/notifications/{active[0]['id']}/read")
@@ -213,6 +214,28 @@ def test_notification_preferences_and_read_history(client, clean_postgres_engine
     )
     assert disabled.json()["enabled"] is False
     assert client.get("/savings-pilot/notifications").json() == []
+
+
+def test_enabling_reminders_evaluates_an_existing_deposit_immediately(client):
+    today = datetime.now(UTC).astimezone(PILOT_TIMEZONE).date()
+    created = client.post(
+        "/savings-pilot/deposits",
+        json=_payload(
+            request_key="notification-enable-existing-key",
+            maturity_date=(today + timedelta(days=3)).isoformat(),
+        ),
+    )
+    assert created.status_code == 201, created.text
+    assert client.get("/savings-pilot/notifications").json() == []
+
+    enabled = client.put(
+        "/savings-pilot/notifications/preferences", json={"enabled": True}
+    )
+    assert enabled.status_code == 200
+
+    active = client.get("/savings-pilot/notifications").json()
+    assert [item["deposit"]["id"] for item in active] == [created.json()["id"]]
+    assert active[0]["status"] == "active"
 
 
 def test_notifications_are_isolated_by_owner(authed_client, clean_postgres_engine):

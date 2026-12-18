@@ -231,6 +231,34 @@ class PostgresSavingsNotificationRepository:
             session.commit()
             return int(result.rowcount or 0)
 
+    def reactivate_owner_notifications(self, owner_id: int | None) -> int:
+        """Bring back only events hidden by the user's own off switch.
+
+        Rows deactivated because the deposit changed or left the window must
+        stay inactive until a new scheduler pass validates the current state.
+        """
+        with Session(self._engine) as session:
+            owner_condition = (
+                SavingsNotificationRow.owner_id.is_(None)
+                if owner_id is None
+                else SavingsNotificationRow.owner_id == owner_id
+            )
+            rows = session.scalars(
+                select(SavingsNotificationRow).where(
+                    owner_condition,
+                    SavingsNotificationRow.status
+                    == SavingsNotificationStatus.INACTIVE.value,
+                    SavingsNotificationRow.reason == NOTIFICATION_DISABLED,
+                )
+            ).all()
+            for row in rows:
+                row.status = SavingsNotificationStatus.ACTIVE.value
+                row.reason = ""
+                row.deactivated_at = None
+                row.read_at = None
+            session.commit()
+            return len(rows)
+
     def _preference_row(
         self, session: Session, owner_id: int | None
     ) -> SavingsNotificationPreferenceRow | None:

@@ -34,8 +34,11 @@ Component и Playwright тесты покрывают базовые механ�
 - [x] Проверены 320px, 720px и 1280px в EN и RU на длинных названиях, формах и result tables; screenshots
   визуально просмотрены (2026-11-22).
 - [x] Нет page-level horizontal overflow; переполненные sections имеют `overflow-x: auto/scroll`.
-- [x] Savings pilot: основной сценарий на 375px не создаёт page-level horizontal overflow,
+- [x] Savings pilot: основной сценарий на 320px не создаёт page-level horizontal overflow,
   таблица сравнения скроллится внутри своего контейнера (2026-12-18).
+- [x] Savings pilot: на ширине до 640px таблица сравнения заменяется карточками
+  «пункт: значение»; заголовок таблицы скрыт, но каждая ячейка получает явную
+  метку через `data-label` (2026-12-18).
 
 ## Async correctness
 

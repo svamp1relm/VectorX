@@ -181,7 +181,7 @@ test('creates one maturity reminder and returns to a fresh comparison', async ({
   await expect(reminders.getByRole('listitem')).toHaveCount(1)
 
   await reminders.getByRole('button', { name: 'Compare with current offers' }).click()
-  await expect(page.getByLabel('Amount (RUB)')).toHaveValue(/^50000(?:\.0+)?$/)
+  await expect(page.getByLabel('Amount (RUB)')).toHaveValue('50 000')
 
   runVectorx([
     'savings-pilot',

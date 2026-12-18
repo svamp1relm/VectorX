@@ -90,6 +90,7 @@ button,
 input,
 select {
   font: inherit;
+  max-width: 100%;
 }
 
 button {
@@ -130,6 +131,7 @@ input {
   background: var(--surface);
   color: var(--text);
   padding: 8px 10px;
+  box-sizing: border-box;
 }
 
 select:focus-visible,
@@ -1152,4 +1154,167 @@ canvas {
 
 .insufficient-list li {
   margin: 6px 0;
+}
+
+/* Component rules above intentionally define desktop grids first. Keep the
+   mobile overrides last: otherwise the later `.savings-form` and
+   `.savings-manual` declarations would reset these grids back to multiple
+   columns on narrow screens. */
+@media (max-width: 720px) {
+  main {
+    padding: 18px 16px 36px;
+  }
+
+  .app-header {
+    gap: 16px;
+  }
+
+  .app-header > nav .segmented-control {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    width: 100%;
+  }
+
+  .app-header > nav .segmented-control button {
+    width: 100%;
+  }
+
+  .preferences {
+    gap: 10px;
+  }
+
+  .savings-form,
+  .savings-manual,
+  .savings-deposit-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .savings-form .primary-action {
+    justify-self: stretch;
+  }
+
+  .deposit-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .deposit-list__actions {
+    justify-content: flex-start;
+  }
+
+  .research-workspace__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .research-workspace__panel {
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .research-workspace__panel > * {
+    min-width: 0;
+  }
+
+  .research-workspace__file input,
+  input[type='file'] {
+    width: 100%;
+    min-width: 0;
+  }
+
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  th,
+  td,
+  strong {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 640px) {
+  .savings-group .comparison-table {
+    display: block;
+    overflow: visible;
+  }
+
+  .savings-group .comparison-table caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .savings-group .comparison-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .savings-group .comparison-table,
+  .savings-group .comparison-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .savings-group .comparison-table tr {
+    display: block;
+    width: 100%;
+    margin: 0 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    padding: 12px 14px;
+    box-sizing: border-box;
+  }
+
+  .savings-group .comparison-table tr:not(.explanation-row) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-radius: 10px 10px 0 0;
+  }
+
+  .savings-group .comparison-table tr.explanation-row {
+    border-radius: 0 0 10px 10px;
+    background: var(--surface-subtle);
+  }
+
+  .savings-group .comparison-table td {
+    display: grid;
+    grid-template-columns: minmax(120px, 38%) minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 0;
+    text-align: left;
+  }
+
+  .savings-group .comparison-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 650;
+  }
+
+  .savings-group .comparison-table td:last-child {
+    border-bottom: 0;
+  }
+
+  .savings-group .comparison-table tr.explanation-row td {
+    display: block;
+    padding: 10px 0 0;
+    border-bottom: 0;
+  }
+
+  .savings-group .comparison-table tr.explanation-row td::before {
+    content: none;
+  }
 }

@@ -356,7 +356,7 @@ describe('SavingsView', () => {
 
     await reminder.find('[data-testid="open-notification-7"]').trigger('click')
     const amountInput = wrapper.find('[data-testid="savings-form"] input[inputmode="decimal"]')
-    expect((amountInput.element as HTMLInputElement).value).toBe('100000.00')
+    expect((amountInput.element as HTMLInputElement).value).toBe('100 000')
     expect(window.location.hash).not.toContain('100000')
     expect(wrapper.find('[data-testid="savings-notification-7"]').exists()).toBe(true)
   })

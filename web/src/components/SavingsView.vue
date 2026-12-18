@@ -131,6 +131,15 @@ function formatMoney(value: string | null): string {
   return `${grouped},${decimals}`
 }
 
+function formatAmountInput(value: string): string {
+  const normalized = normalizeDecimal(value)
+  if (normalized === null) return value
+  const [integer, fraction = ''] = normalized.split('.')
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+  const significant = fraction.replace(/0+$/, '')
+  return significant ? `${grouped},${significant}` : grouped
+}
+
 function formatDate(value: string | null): string {
   if (value === null) return '—'
   const [year, month, day] = value.split('-')
@@ -278,7 +287,7 @@ function focusComparison() {
 }
 
 function compareAgain(deposit: SavingsDeposit) {
-  amount.value = deposit.amount
+  amount.value = formatAmountInput(deposit.amount)
   const renewalDate = laterDate(today(), deposit.maturity_date)
   openingDate.value = renewalDate
   availableBy.value = renewalDate
@@ -295,7 +304,7 @@ function openRecordForm(mode: RecordMode, deposit?: SavingsDeposit) {
   recordId.value = deposit?.id ?? null
   recordBank.value = deposit?.bank_name ?? ''
   recordProduct.value = deposit?.product_name ?? ''
-  recordAmount.value = deposit?.amount ?? amount.value
+  recordAmount.value = deposit ? formatAmountInput(deposit.amount) : amount.value
   recordOpening.value = deposit?.opening_date ?? openingDate.value
   recordMaturity.value = deposit?.maturity_date ?? ''
   recordClosedOn.value = ''
@@ -309,7 +318,9 @@ function recordFromComparison(row: SavingsComparisonRow) {
   recordId.value = null
   recordBank.value = row.bank_name
   recordProduct.value = row.product_name
-  recordAmount.value = result.value?.request.amount ?? amount.value
+  recordAmount.value = result.value
+    ? formatAmountInput(result.value.request.amount)
+    : amount.value
   recordOpening.value = result.value?.request.opening_date ?? openingDate.value
   recordMaturity.value = row.maturity_date ?? ''
   recordClosedOn.value = ''
@@ -386,7 +397,7 @@ async function submitDeposit() {
       await extendSavingsDeposit(recordId.value, payload)
     }
     recordMode.value = null
-    await loadDeposits()
+    await Promise.all([loadDeposits(), loadNotifications()])
   } catch (error) {
     depositErrorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -699,6 +710,9 @@ async function submit() {
         <span>{{ t('savings.deposit.note') }}</span>
         <input v-model="recordNote" type="text" autocomplete="off" />
       </label>
+      <p v-if="depositErrorMessage" role="alert" class="error-state">
+        {{ depositErrorMessage }}
+      </p>
       <p class="reason-text">{{ t('savings.deposit.confirmNote') }}</p>
       <div class="savings-deposit-form__actions">
         <button class="primary-action" type="submit" :disabled="recordSaving">
@@ -816,7 +830,7 @@ async function submit() {
             <tbody>
               <template v-for="row in group.rows" :key="row.offer_key">
                 <tr :data-testid="`savings-row-${row.offer_key}`">
-                  <td>
+                  <td :data-label="t('savings.offer')">
                     <strong>{{ offerTitle(row) }}</strong>
                     <span v-if="row.entered_by_user" class="scenario-badge">
                       {{ t('savings.enteredByYou') }}
@@ -825,17 +839,23 @@ async function submit() {
                       {{ reasonText(reason) }}
                     </p>
                   </td>
-                  <td>{{ formatMoney(row.values.ending_amount_before_tax) }}</td>
-                  <td>{{ formatMoney(row.values.income_before_tax) }}</td>
-                  <td>{{ formatDate(row.funds_available_date) }}</td>
-                  <td>
+                  <td :data-label="t('savings.ending')">
+                    {{ formatMoney(row.values.ending_amount_before_tax) }}
+                  </td>
+                  <td :data-label="t('savings.income')">
+                    {{ formatMoney(row.values.income_before_tax) }}
+                  </td>
+                  <td :data-label="t('savings.available')">
+                    {{ formatDate(row.funds_available_date) }}
+                  </td>
+                  <td :data-label="t('savings.source')">
                     <template v-if="row.provenance">
                       {{ row.provenance.source_code }}<br />
                       {{ formatDate(row.checked_at) }}
                     </template>
                     <template v-else>—</template>
                   </td>
-                  <td>
+                  <td :data-label="t('savings.deposit.actions')">
                     <button
                       type="button"
                       :data-testid="`record-${row.offer_key}`"
